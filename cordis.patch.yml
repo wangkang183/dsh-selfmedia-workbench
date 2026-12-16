@@ -1,0 +1,11 @@
+# 团队自媒体协作台。同时打开 DSH 内置 computer use，供发布单在真实浏览器中执行。
+# 如果不想让本插件管理 computer use，删除下面 ui-cua 这一条覆盖即可
+# （之后可在「插件 → 内置插件配置 → 自动电脑操作」里手动开启）。
+- id: ui-cua
+  name: '@deepseek-ai/dsh-cua'
+  config:
+    enabled: true
+    blockSystemInput: false
+- insert:
+    - id: selfmedia-workbench
+      name: '@local/selfmedia-workbench'

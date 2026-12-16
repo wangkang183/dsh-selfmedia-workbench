@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const home = mkdtempSync(join(tmpdir(), 'smw-image-test-'));
+process.env.DSH_HOME = home;
+
+const settings = await import('../settings.js');
+const imagegen = await import('../imagegen.js');
+
+const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+const SECRET = 'sk-secret-123456';
+
+let lastRequest = null;
+const server = createServer((req, res) => {
+  let raw = '';
+  req.on('data', (chunk) => { raw += chunk; });
+  req.on('end', () => {
+    let body = {};
+    try { body = JSON.parse(raw || '{}'); } catch (err) { body = {}; }
+    lastRequest = { url: req.url, method: req.method, auth: req.headers.authorization, body };
+    res.setHeader('content-type', 'application/json; charset=utf-8');
+    if (req.url !== '/v1/images/generations') {
+      res.statusCode = 404;
+      res.end(JSON.stringify({ error: { message: 'not found' } }));
+      return;
+    }
+    if (body.prompt && body.prompt.includes('unauthorized')) {
+      res.statusCode = 401;
+      res.end(JSON.stringify({ error: { message: `Incorrect API key provided: ${SECRET}` } }));
+      return;
+    }
+    if (body.prompt && body.prompt.includes('empty')) {
+      res.end(JSON.stringify({ data: [] }));
+      return;
+    }
+    res.end(JSON.stringify({ created: 1, data: [{ b64_json: PNG_1X1 }] }));
+  });
+});
+
+try {
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+
+  // Before configuration: public state is empty and generation explains what to fill in.
+  const initial = settings.publicImageSettings();
+  assert.equal(initial.ready, false);
+  assert.equal(initial.hasKey, false);
+  await assert.rejects(() => imagegen.generateImage({ prompt: 'test' }), /还没有配置生图模型/);
+
+  // Invalid settings are rejected.
+  assert.throws(() => settings.updateImageSettings({ baseUrl: 'ftp://example.com/v1', model: 'img', apiKey: SECRET }), /http/);
+  assert.throws(() => settings.updateImageSettings({ baseUrl: `http://127.0.0.1:${port}/v1`, model: '', apiKey: SECRET }), /模型名/);
+  assert.throws(() => settings.updateImageSettings({ baseUrl: `http://127.0.0.1:${port}/v1`, model: 'img' }), /API Key/);
+
+  const saved = settings.updateImageSettings({
+    baseUrl: `http://127.0.0.1:${port}/v1/images/generations`,
+    model: 'test-image-model',
+    apiKey: SECRET,
+    size: '1024x1024',
+  });
+  assert.equal(saved.ready, true);
+  assert.equal(saved.hasKey, true);
+  assert.equal(saved.keyHint, '3456');
+  assert.equal(saved.baseUrl, `http://127.0.0.1:${port}/v1`);
+  assert.ok(!JSON.stringify(saved).includes(SECRET), 'public settings must not expose the API key');
+  assert.equal(settings.getImageSettings().apiKey, SECRET, 'host-only settings keep the key');
+
+  // Saving again without a key keeps the existing secret.
+  const changedModel = settings.updateImageSettings({ baseUrl: saved.baseUrl, model: 'another-image-model', size: '1536x1024' });
+  assert.equal(changedModel.ready, true);
+  assert.equal(changedModel.keyHint, '3456');
+  assert.equal(settings.getImageSettings().apiKey, SECRET);
+  settings.updateImageSettings({ model: 'test-image-model', size: '1024x1024' });
+
+  const result = await imagegen.generateImage({ prompt: '一幅用于测试的极简封面图' });
+  assert.equal(lastRequest.url, '/v1/images/generations');
+  assert.equal(lastRequest.method, 'POST');
+  assert.equal(lastRequest.auth, `Bearer ${SECRET}`);
+  assert.equal(lastRequest.body.model, 'test-image-model');
+  assert.equal(lastRequest.body.size, '1024x1024');
+  assert.match(lastRequest.body.prompt, /极简封面图/);
+  assert.ok(existsSync(result.path), 'generated image is saved to an absolute path');
+  assert.equal(result.kind, 'image');
+  assert.equal(result.model, 'test-image-model');
+  assert.ok(result.bytes > 0);
+  assert.equal(readFileSync(result.path).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.ok(!result.path.includes(SECRET));
+
+  await assert.rejects(
+    () => imagegen.generateImage({ prompt: 'unauthorized request' }),
+    (err) => {
+      assert.match(String(err.message), /API Key 无效/);
+      assert.ok(!String(err.message).includes(SECRET), 'upstream errors must redact the API key');
+      return true;
+    },
+  );
+  await assert.rejects(() => imagegen.generateImage({ prompt: 'empty result' }), /没有返回图片/);
+  await assert.rejects(() => imagegen.generateImage({ prompt: '   ' }), /先写一句画面描述/);
+
+  // Clearing the key makes the settings not ready again.
+  const cleared = settings.updateImageSettings({ clearKey: true });
+  assert.equal(cleared.ready, false);
+  assert.equal(cleared.hasKey, false);
+
+  console.log('selfmedia-workbench image tests passed');
+} finally {
+  await new Promise((resolve) => server.close(resolve));
+  try { rmSync(home, { recursive: true, force: true }); } catch (err) { /* best effort */ }
+}

@@ -1,0 +1,125 @@
+# 验证记录 · 2026-12-15
+
+- 运行环境：DSH `0.3.0-rc.2`（Desktop，profile `desktop`）
+- 插件：`@local/selfmedia-workbench@0.1.0`
+- 安装位置：本机工作区的 `selfmedia-workbench` 目录
+
+## 已通过
+
+### 1. 安装与注册
+
+- `plugin_manager install_bundle` 返回 `application: "applied"`、`enabled: true`、无 `warnings`。
+- `plugin_manager list_bundles` 中 `@local/selfmedia-workbench` 为 `enabled: true, installed: true`，`overrides: ["ui-cua"]`。
+- `cordis_inspect` 的 `Config.listConfigs` 能看到 `include:selfmedia-workbench`。
+- `cordis_inspect` 的 `Slots.listSubTree` 中，`sidebar.right.pane.tab` 的 occupants 多出 `@local/selfmedia-workbench`，`active: true`。
+- `smw_list` 等 13 个工具在会话中可用，返回真实的种子数据（rev 1）。
+- Host 的 `Config` 查询显示 `ui-cua` 行存在；`cua_run_code` 可调用，`cua.getCapabilities()` 返回：
+  `platform: windows`、`permissions.accessibility: true`、`screenRecording: true`、`systemInput: true`、`sessionLocked: false`。
+
+### 2. 自动化测试
+
+- `node --check`：`store.js`、`actions.js`、`tools.js`、`index.js`、`client.js` 全部通过。
+- `node test/core.mjs`：通过。覆盖创建、审核项拦截、审核通过、改稿重置、发布前校验、账号状态拦截、发布单内容、入队幂等、`verified` 成功、阻塞重试、已发布/历史发布单只读、归档恢复、工具数量、持久化、清除示例。
+- `node test/host.mjs`：通过。覆盖 HTTP 路由注册、请求门禁、GET 状态、POST 动作、错误分支、工具与系统提示注册、dispose 清理。
+- ESLint（no-undef / no-dupe-keys / no-unreachable / no-const-assign / no-redeclare 等基础规则）对五个 JS 文件退出码 0。ESLint 只在临时目录运行，没有加入插件依赖。
+
+### 3. 真实发布（抖音）
+
+通过 DSH 内置 computer use 的 `cua_run_code`：
+
+- 打开新 Chrome 标签，进入 `https://creator.douyin.com/creator-micro/content/upload`；页面已处于登录状态。
+- 选择「发布图文」，通过 Windows 文件选择框上传 `selfmedia-workbench/demo/sample-cover.png`。
+- 填写标题（11/20）与作品描述（140/1000，含三个话题），在「谁可以看」选择「仅自己可见」，在「同时发布」区域操作「不同时发布」。
+- 点击「发布」；页面提示「发布成功」，跳回内容管理，作品列表顶部出现该作品：
+  `发布演练：自媒体协作台`，`2026年12月15日 17:06`，`私密`。
+- 通过 `smw_publish_report` 回写 `status: success, verified: true`；工作台内容状态变为「已发布」，`rev` 递增，运行记录中 `verified: true`，证据文件路径存在。
+- 发布单号：`run_mxoh7p04_ta1wt`；内容 id：`item_mxoh7iel_qchr0`。
+- 详细记录见 [evidence/douyin-publish-2026-12-15.md](../evidence/douyin-publish-2026-12-15.md)。
+
+说明：这是一条**真实账号上的仅自己可见测试作品**，内容明确标注为发布演练。它仍出现在该抖音账号的内容管理中，需要的话可由账号本人在抖音创作者中心删除。
+
+### 4. 小红书登录拦截
+
+同一 Chrome 窗口访问 `https://creator.xiaohongshu.com/publish/publish` 被重定向到
+`creator.xiaohongshu.com/login?...`，页面要求短信验证码登录。按发布约束没有尝试登录、输入验证码或绕过。
+小红书账号保持「待确认登录」，没有生成小红书发布单。工作台的账号状态拦截与「先确认登录、再生成发布单」流程按设计生效。
+
+## 未能验证
+
+- **工作台在 DSH 页面里的实际像素呈现与完整点击流**：当前没有连接受认证的 DSH Web/Desktop 页面控制。Chrome 中打开本地 DSH Web URL 需要登录令牌；DeepSeek Harness 桌面应用的 CUA 应用授权请求在本会话内未完成（等待超时）。因此只完成了 Client 语法检查、静态 Lint 和 Slots 实时注册验证；版式、浅深色对比、弹窗交互、点击按钮把发布单送进会话等，需要在已打开的 DSH 界面里人工确认。
+- **Chrome 窗口截图**：`win.getScreenshot()` 多次返回 `WINDOW_CHANGED`，未保存截图；抖音发布成功以 UI Automation 可访问性树文本（内容管理列表 +「发布成功」提示）作为证据。
+- **发布后作品的可分享链接/作品 ID**：抖音内容管理页未直接显示；未回写 `postUrl`/`postId`。后续可在作品详情或分享入口补充。
+- **小红书真实发布**：本机 Chrome 未登录创作服务平台，未进行。
+- **多用户/跨机器同步**：本版本是同一台机器上的共享状态文件，无服务端和账号体系。
+
+## 安装后修复
+
+首次打开工作台时，UI 显示「当前 profile 没有连接门禁」。原因是插件代码自己调用了 DSH 0.3 已移除的 `connection.requestRejection`，又对缺失的方法做了失败关闭；旧实现（本机其他旧插件也沿用了这个写法）在 0.3 上会整页不可用。
+
+DSH 0.3 的 WebServer 路由注册支持 `auth: 'required'`（也是默认值）：路由匹配后，WebServer/Connection 会先完成 Host/Origin 与登录凭据检查，再把已认证的请求交给 handler，handler 还会收到已认证的 Peer。现在两个数据路由都以 `auth: 'required'` 注册，不再手写门禁；`test/host.mjs` 断言路由声明了这个认证要求。修复后已通过 `set_plugin` 热重载。
+
+修复后的路由探查：不带登录凭据请求 `http://127.0.0.1:55530/selfmedia-workbench/state` 返回 HTTP 401（由 DSH 门禁在进入插件 handler 之前返回），证明路由已注册且受 DSH 认证保护；DSH 页面内带 Desktop/Token 凭据的同源请求会由同一门禁放行。用户提供的首张截图也确认了插件客户端能够挂载并渲染标题、标签栏和错误态卡片；完整数据态的视觉呈现仍需在已登录的 DSH 页面里人工确认。
+
+## 复现
+
+```powershell
+$node = "<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe"
+& $node test/core.mjs
+& $node test/host.mjs
+```
+
+## v0.2.0：入口迁移与 UI 重做
+
+依据用户截图反馈（1. 旧右侧栏 UI 不好看；2. 希望入口位于左侧导航面板列表），做了以下修改：
+
+- **位置**：移除右侧栏标签、输入框入口和自动打开逻辑；改为注册 `main` 主面板（key `selfmedia-workbench`）与 `sidebar.panellist` 左侧导航入口（id `selfmedia-workbench`，order 6，label「自媒体协作台」）。`cordis_inspect` 已确认两个槽位 `active: true`。
+- **UI**：重写全部界面样式与组件标记。使用 DSH 主题 token，无固定暖色背景；页面由顶栏（标题/同步状态/刷新/新建）、下划线导航、四段流程带、五列看板组成；内容页为搜索 + 状态/平台筛选 + 卡片网格；发布页为分组表格；详情页为两栏（文案/素材与审核/发布目标）；发布单弹窗居中；窄容器自动改为单列布局。旧的暖色衬线 + 卡片堆叠视觉已移除。
+- **验证**：ESLint（基础 no-undef 等）五文件退出码 0；`test/core.mjs`、`test/host.mjs` 通过；CSS 类使用与定义核对无缺失；`plugin_manager list_bundles` 中入口为 enabled/installed，`sidebar.panellist` 与 `main` 槽位中 `selfmedia-workbench` 均为 active。UI 在 DSH 页面中的截图仍需在客户端确认（当前会话无法截取 DSH 窗口）。
+
+备注：左侧原有的「自媒体工作台」属于 `dsh-media-desk`，与本插件「自媒体协作台」是两个独立入口。
+
+## v0.3.0：参考 dsh-media-desk
+
+按用户要求阅读了参考项目 README（GitHub `woniuniuniu/dsh-media-desk`）和本机已安装版本的 `dist/client.js` 样式与导航实现，做了以下对齐：
+
+- **入口命名**：左侧导航项改为「自媒体工作台 · 团队版」（`order: 5`），保留独立 `id: selfmedia-workbench`；参考项目原有的入口不被替换，避免两个插件互相覆盖。
+- **外壳**（对齐参考 `.md-root / .md-main / .md-topbar / .md-nav / .md-page`）：全屏 `overflow: clip`；三团聚光环境光晕（`prefers-reduced-motion` 下禁用动画）；绝对定位顶部浮层导航，胶囊玻璃背景 + `backdrop-filter` + 柔和阴影，激活项用 primary fill；每个页签内部使用 `.smw-page-head` 轻量 34px 标题 + 13px 统计副标题。
+- **视觉 token**（对齐参考 `.md-root` 变量）：改用 `label-primary/secondary/tertiary/caption`、`button-primary-fill/hover`、`bg-base`、`bg-layer-2`、`border-l2/l4`、`interactive-bg-hover/active`、`link`、`radius-*`、`elevation-soft/prominent`；状态药丸采用参考项目的 amber/blue/violet/green/red 色调。
+- **页面**：面板/卡片改为 `bg-layer-2` + 顶部柔和阴影；看板列使用 hover 背景、列内卡片使用 layer-2 + 上浮悬停；内容/账号卡片同样；发布表格、账号、团队、详情两栏、表单和居中弹窗全部改为同一套材质与圆角；移除了看板/内容等页面里重复的二级标题（标题统一由页签页头承担）。
+- **范围边界**：只参考其界面语言与信息架构（包括「状态药丸、看板、表格」等模式）；没有搬入其 AI 成稿、生图、排期日历、复盘等创作功能。
+- **验证**：`client.js` 语法检查、ESLint 基础规则、HTML/CSS 类引用核对、`test/core.mjs` 与 `test/host.mjs` 均通过；版本号 `0.3.0`，已通过 `set_plugin` 热重载。实际渲染截图仍需客户端确认。
+
+## v0.4.0：个人版（团队协作先不做）
+
+按用户最新要求：团队协作先不做，先让个人能使用，该去掉的去掉。
+
+- **去掉团队**：删除 `members`、`activity` 及 `smw_member_add`、`smw_comment_add`、`smw_review`、审核检查项、评论、负责人/审核人字段；顶部去掉「团队」页签。工具从 13 个减为 10 个。界面保留 看板 / 内容 / 发布 / 账号 四个页签；入口名改为「自媒体工作台（个人版）」。`state.json` 升为 `v: 2`，首次读取 v1 时自动迁移：旧状态折叠到 `draft`/`ready`，旧审核意见与评论合并进个人 `notes`，保留内容和发布记录。
+- **个人流程**：草稿 → 标记待发布（`mark_ready`）→ 生成发布单 → 发布中 → 已发布；可退回草稿、归档、恢复。发布校验保留（标题/文案长度、素材文件、账号已登录、单平台单任务、`verified` 成功），但不再需要任何审核项。
+- **AI 写文案**：内容编辑表单新增「备注 / 写作要求」与「AI 生成文案」。Host 新增 `POST /selfmedia-workbench/write`（`auth: 'required'`），使用 DSH 默认模型路由，把结果解析为 `title/titleXhs/body/captionDouyin/tags` 并填入编辑表单；不自动保存，不存模型密钥。没有配置模型时在面板内报错，表单仍可手写。`writing.js` 独立实现；解析函数 `normalizeDraft` 做了平台字数截断和标签规范化测试。
+- **界面**：保留 v0.3 的参考风格（玻璃顶栏、环境光晕、轻量大标题、layer-2 + 柔和阴影）。看板改为四列（草稿 / 待发布 / 发布中 / 已发布），流程概览与标题副标题改为个人指标；详情页去掉检查项和评论，保留文案、素材、备注、发布目标；编辑表单去掉负责人/审核人，加入 AI 写文案。
+- **验证**：`node --check` 8 个文件、ESLint 基础规则、T key 与 CSS 类核对、`test/core.mjs` 与 `test/host.mjs` 全部通过。测试覆盖 v1→v2 迁移、标记待发布、无审核动作、发布校验、`verified` 成功、blocked 重试、工具表 10 个、模型 JSON 解析与字数截断、`/write` 路由（fake llm）、清除示例（4 条）。版本号 `0.4.0`。
+
+## 2026-12-16：清空示例并完成一次小红书发布
+
+- 用户明确要求后调用 `smw_clear_samples { confirm: true }`，清除 5 条示例内容；保留 1 条已发布的抖音演练内容和 2 个账号。
+- 在 Chrome 中打开小红书创作服务平台时初始被重定向到登录页；未输入密码或验证码。随后用户在 Chrome 中扫码登录，页面进入创作服务平台的个人账号。
+- 创建并标记待发布的小红书内容 `item_mxpfzb3j_9dxtl`《发布演练：自媒体工作台》，生成发布单 `run_mxpfzlfx_o42yb`（仅自己可见，账号 `acc_xhs_main`）。
+- 使用 DSH 内置 computer use：上传 `demo/sample-cover.png`、填写标题与正文、将可见范围改为「仅自己可见」、只点击一次「发布」。页面显示「发布成功」；随后「笔记管理」页出现该笔记，显示「仅自己可见」「审核中」「2026-12-16 09:20」。依据平台页面核实结果调用 `smw_publish_report success verified:true`。
+- 平台列表未暴露可分享链接或作品 ID，未回写 postUrl/postId。笔记目前在平台侧为「审核中」，后续是否通过由平台决定。本次 CUA 窗口截图返回 `WINDOW_CHANGED`，核对依据为 Chrome 无障碍树页面文本。详见 [evidence/xhs-publish-2026-12-16.md](../evidence/xhs-publish-2026-12-16.md)。
+
+## v0.5.0：发布状态和数据监控
+
+- 新增「数据」页签：流程状态统计、平台作品状态、数据快照、需要关注告警、每个平台已发布作品的浏览/点赞/评论/收藏/分享/涨粉。页面每 5 秒轮询工作台状态（`state.json`）；平台页面上的状态/数据不会自动变化，需要点「从平台刷新数据」发送只读巡检任务，由 computer use 在创作者中心查看后回写。
+- 存储升级为 `v: 3`：每个目标增加 `moderation {state,note,checkedAt,evidence}`、`metrics`、`metricsHistory`（最多 30 条快照）。`v1`/`v2` 数据自动补默认字段并保留已发布记录。`unknown` 状态、缺失/超过 24h 的数据、失败/阻塞、发布单超过 15 分钟未回写、内容逾期、账号未登录都会出现在告警中。
+- 新增动作 `monitor_report` / `monitor_prompt`，新增工具 `smw_monitor_report`（工具总数 11）；`smw_list` 新增 `resource=monitor`。发布校验和发布流程未改。所有数字只接受平台页面实际可见值；`normalizeTarget` 会丢弃无效或全空的快照。界面不调用任何平台私有接口。
+- 验证：`node --check`、ESLint 基础规则、T key/CSS 类核对、`test/core.mjs`、`test/host.mjs` 通过；测试覆盖状态回写校验、两次快照的浏览/点赞增量、监控告警（如账号未登录）、`monitor_prompt` 内容、工具表与监控列表。版本号 `0.5.0`。
+
+## v0.6.0：生图模型引导与 AI 生成配图
+
+按用户反馈「DeepSeek 没有生图能力，工作台得引导用户填写一个能生图的模型」：
+
+- 新增本机 `settings.json` + `settings.js`：保存 OpenAI 兼容的生图服务配置（接口地址、模型名、API Key、尺寸）。API Key 只存在 Host 侧文件，HTTP 只返回 `hasKey` 与尾号，不进入 `state.json`、发布单、写作 prompt 或对话。界面响应验证 `publicImageSettings` 不含密钥；保存时留空保留已存密钥，`clearKey` 可清除。
+- 新增 `imagegen.js` 与 Host 路由 `GET/POST /selfmedia-workbench/image-settings`、`POST /selfmedia-workbench/image-generate`（全部 `auth: 'required'`）。实现 `POST {baseUrl}/images/generations`，支持 `data[0].b64_json` 与 `data[0].url`（相对地址按 baseUrl 解析，跨域 URL 不携带 Authorization）；下载限制 25MB，校验 PNG/JPEG/WebP，保存到 `$DSH_HOME/storages/selfmedia-workbench/generated/`。错误信息会脱敏并给出可读原因。
+- 界面引导：未配置时在普通页签顶部显示「生图模型还没填写」提示条；顶栏新增设置图标打开「生图模型设置」；内容编辑表单新增「AI 生成配图」面板，未配置时显示「填写生图模型」按钮与 DeepSeek 不能生图的说明，配置后可输入画面描述、生成图片并把绝对路径加入素材。设置弹窗提供接口地址、模型名、API Key、尺寸与各字段说明。
+- 系统提示词更新：说明 DeepSeek 默认文本模型不能生图，引导用户填写生图模型；要求不要把 API Key 写进对话、内容或发布单。
+- 测试：新增 `test/image.mjs`（本地假图片服务），验证设置校验、密钥不回显/不落内容、留空保持密钥、请求模型与尺寸、base64 PNG 落盘、401 错误脱敏、空结果报错；`test/host.mjs` 更新到 5 条路由并验证 `/image-settings` 公开视图与非法配置；`test/core.mjs` 仍通过（工具 11 个）。版本号 `0.6.0`。

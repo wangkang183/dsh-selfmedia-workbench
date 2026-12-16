@@ -1,0 +1,699 @@
+/**
+ * Personal self-media workbench actions (v2).
+ *
+ * One implementation for the page and every DSH tool. A single person writes
+ * content, marks it ready, and hands one platform at a time to DSH's computer
+ * use; each run must be verified on the platform page before it is recorded
+ * as published.
+ */
+import { existsSync } from 'node:fs';
+import {
+  ACCOUNT_STATUSES,
+  ACCOUNT_STATUS_LABEL,
+  ITEM_STATUS_LABEL,
+  METRIC_KEYS,
+  MODERATION_LABEL,
+  MODERATION_STATES,
+  PLATFORMS,
+  TARGET_STATUS_LABEL,
+  VISIBILITY_LABEL,
+  activeTargets,
+  findAccount,
+  findItem,
+  hasActiveRun,
+  makeId,
+  makeTarget,
+  multiline,
+  normalizeDate,
+  normalizeDateTime,
+  normalizeMaterials,
+  normalizePlatforms,
+  normalizeTags,
+  normalizeVisibility,
+  resolvePlatformId,
+  safeHttpUrl,
+  syncItemPublishStatus,
+  text,
+  mutateState,
+} from './store.js';
+
+function fail(message) {
+  throw new Error(message);
+}
+
+function platformOrThrow(value) {
+  const platform = resolvePlatformId(value);
+  if (!platform) fail(`不支持的平台「${String(value || '')}」，本期只支持小红书（xhs）和抖音（douyin）。`);
+  return platform;
+}
+
+function itemOrThrow(state, rawId) {
+  const itemId = text(rawId, 80);
+  const item = findItem(state, itemId);
+  if (!item) fail(`没有找到内容 id=${itemId || '（空）'}；请先查询列表获取 id。`);
+  return item;
+}
+
+function normalizeScheduledInput(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const normalized = normalizeDateTime(value);
+  if (!normalized) fail('scheduledAt 必须是 ISO 时间或 YYYY-MM-DDTHH:mm，或传空清除。');
+  return normalized;
+}
+
+function normalizeDueInput(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const normalized = normalizeDate(value);
+  if (!normalized) fail('dueDate 必须是 YYYY-MM-DD，或传空清除。');
+  return normalized;
+}
+
+function defaultAccountFor(state, platform) {
+  return (state.accounts || []).find((account) => account.platform === platform) || null;
+}
+
+function targetsForPlatforms(state, platforms) {
+  const targets = {};
+  for (const platform of platforms) {
+    targets[platform] = makeTarget(platform, defaultAccountFor(state, platform)?.id || null, 'private');
+  }
+  return targets;
+}
+
+function summaryItem(item) {
+  return {
+    itemId: item.id,
+    title: item.title,
+    status: item.status,
+    statusLabel: ITEM_STATUS_LABEL[item.status] || item.status,
+    platforms: item.platforms,
+  };
+}
+
+/* ------------------------------------------------------------------ items */
+
+function createItem(state, payload, meta) {
+  const title = text(payload.title, 120);
+  if (!title) fail('标题不能为空。');
+  const platforms = normalizePlatforms(payload.platforms);
+  const finalPlatforms = platforms.length ? platforms : ['xhs', 'douyin'];
+  const item = {
+    id: makeId('item'),
+    title,
+    titleXhs: text(payload.titleXhs, 40),
+    body: multiline(payload.body, 5000),
+    captionDouyin: multiline(payload.captionDouyin, 2000),
+    tags: normalizeTags(payload.tags),
+    platforms: finalPlatforms,
+    format: payload.format === 'video' ? 'video' : 'note',
+    status: 'draft',
+    dueDate: normalizeDueInput(payload.dueDate),
+    scheduledAt: normalizeScheduledInput(payload.scheduledAt),
+    materials: normalizeMaterials(payload.materials),
+    targets: targetsForPlatforms(state, finalPlatforms),
+    notes: multiline(payload.notes, 4000),
+    sample: false,
+    createdAt: meta.at,
+    updatedAt: meta.at,
+    publishedAt: null,
+  };
+  state.items.unshift(item);
+  return { itemId: item.id, item };
+}
+
+function updateItem(state, payload, meta) {
+  const item = itemOrThrow(state, payload.id || payload.itemId);
+  if (item.status === 'published') {
+    fail('已发布内容是只读记录；如需改稿，请新建一条内容。');
+  }
+  if (hasActiveRun(item)) {
+    fail('这篇内容有平台正在发布中，发布结束后才能编辑。');
+  }
+  if (item.status === 'archived') {
+    fail('已归档内容不能直接编辑；先恢复到草稿，再继续修改。');
+  }
+
+  if (payload.title !== undefined) {
+    const title = text(payload.title, 120);
+    if (!title) fail('标题不能为空。');
+    item.title = title;
+  }
+  if (payload.titleXhs !== undefined) item.titleXhs = text(payload.titleXhs, 40);
+  if (payload.body !== undefined) item.body = multiline(payload.body, 5000);
+  if (payload.captionDouyin !== undefined) item.captionDouyin = multiline(payload.captionDouyin, 2000);
+  if (payload.tags !== undefined) item.tags = normalizeTags(payload.tags);
+  if (payload.format !== undefined) item.format = payload.format === 'video' ? 'video' : 'note';
+  if (payload.materials !== undefined) item.materials = normalizeMaterials(payload.materials);
+  if (payload.notes !== undefined) item.notes = multiline(payload.notes, 4000);
+  if (payload.dueDate !== undefined) item.dueDate = normalizeDueInput(payload.dueDate);
+  if (payload.scheduledAt !== undefined) item.scheduledAt = normalizeScheduledInput(payload.scheduledAt);
+
+  if (payload.platforms !== undefined) {
+    const nextPlatforms = normalizePlatforms(payload.platforms);
+    if (!nextPlatforms.length) fail('至少保留一个目标平台（小红书或抖音）。');
+    for (const old of item.platforms) {
+      if (nextPlatforms.includes(old)) continue;
+      const target = item.targets[old];
+      if (target && !['idle', 'failed', 'blocked'].includes(target.publishStatus)) {
+        fail(`平台「${PLATFORMS[old].name}」已有发布记录或任务，不能从内容里移除。`);
+      }
+      delete item.targets[old];
+    }
+    for (const platform of nextPlatforms) {
+      if (!item.targets[platform]) {
+        item.targets[platform] = makeTarget(platform, defaultAccountFor(state, platform)?.id || null, 'private');
+      }
+    }
+    item.platforms = nextPlatforms;
+  }
+  item.updatedAt = meta.at;
+  return { itemId: item.id, item };
+}
+
+function transitionItem(state, payload, meta) {
+  const item = itemOrThrow(state, payload.id || payload.itemId);
+  const event = String(payload.event || '').trim();
+  const allowed = ['mark_ready', 'reopen', 'archive', 'restore'];
+  if (!allowed.includes(event)) {
+    fail(`未知的状态动作：${String(event)}。可用动作：mark_ready / reopen / archive / restore。`);
+  }
+  if (hasActiveRun(item) && event !== 'archive') {
+    fail('这篇内容有平台正在发布中，完成或失败后才能变更状态。');
+  }
+
+  if (event === 'mark_ready') {
+    if (item.status !== 'draft') fail(`当前状态「${ITEM_STATUS_LABEL[item.status]}」不能标记为待发布。`);
+    if (!item.title.trim()) fail('标记待发布前需要标题。');
+    if (!item.body.trim()) fail('标记待发布前需要正文或文案。');
+    if (!item.platforms.length) fail('至少选择一个小红书或抖音平台。');
+    item.status = 'ready';
+    item.updatedAt = meta.at;
+    return { event, item: summaryItem(item) };
+  }
+
+  if (event === 'reopen') {
+    if (item.status !== 'ready') fail('只有待发布内容可以退回草稿。');
+    item.status = 'draft';
+    item.updatedAt = meta.at;
+    return { event, item: summaryItem(item) };
+  }
+
+  if (event === 'archive') {
+    if (hasActiveRun(item)) fail('有发布任务执行中，不能归档。');
+    item.status = 'archived';
+    item.updatedAt = meta.at;
+    return { event, item: summaryItem(item) };
+  }
+
+  // restore
+  if (item.status !== 'archived') fail('只有已归档内容可以恢复。');
+  const targets = activeTargets(item);
+  item.status = targets.length && targets.every((target) => target.publishStatus === 'published')
+    ? 'published'
+    : 'draft';
+  item.updatedAt = meta.at;
+  return { event, item: summaryItem(item) };
+}
+
+/* ---------------------------------------------------------------- publish */
+
+function charLength(value) {
+  return Array.from(String(value || '')).length;
+}
+
+function titleFor(item, platform) {
+  return platform === 'xhs' ? (item.titleXhs || item.title) : '';
+}
+
+function bodyFor(item, platform) {
+  return platform === 'douyin' ? (item.captionDouyin || item.body) : item.body;
+}
+
+function validatePublishInput(item, platform) {
+  if (!item.platforms.includes(platform)) fail(`这篇内容没有选择平台「${PLATFORMS[platform].name}」。`);
+  if (!item.body.trim()) fail('正文/文案为空，无法发布。');
+  if (!item.materials.length) fail('还没有素材。先在内容里添加至少一张图片或一个视频的绝对路径。');
+  for (const material of item.materials) {
+    if (/^https?:\/\//i.test(material.path)) continue;
+    if (!/^[A-Za-z]:[\\/]/.test(material.path) && !material.path.startsWith('/')) {
+      fail(`素材「${material.name}」不是绝对路径：${material.path}`);
+    }
+    if (!existsSync(material.path)) fail(`素材文件不存在：${material.path}`);
+  }
+  if (platform === 'xhs') {
+    const title = item.titleXhs || item.title;
+    if (!title.trim()) fail('小红书标题为空。');
+    if (charLength(title) > 20) fail('小红书标题超过 20 字，请先把「小红书标题」改短。');
+    if (charLength(item.body) > 1000) fail('小红书正文超过 1000 字，请精简后再发。');
+  }
+  if (platform === 'douyin') {
+    const caption = item.captionDouyin || item.body;
+    if (!caption.trim()) fail('抖音文案为空。');
+    if (charLength(caption) > 1000) fail('抖音文案超过 1000 字，请精简后再发。');
+  }
+}
+
+function buildPublishPrompt({ item, platform, account, target, run, actor }) {
+  const meta = PLATFORMS[platform];
+  const title = titleFor(item, platform);
+  const body = bodyFor(item, platform);
+  const tags = (item.tags || []).map((tag) => `#${tag}`).join(' ');
+  const materials = (item.materials || []).map((material, index) => {
+    const kind = material.kind === 'video' ? '视频' : material.kind === 'image' ? '图片' : '文件';
+    return `${index + 1}. [${kind}] ${material.path}`;
+  }).join('\n');
+  return [
+    `【自媒体工作台 · computer use 发布单】`,
+    `发布单号：${run.id}`,
+    `内容 ID：${item.id}`,
+    `内容标题：${item.title}`,
+    `平台：${meta.name}（${platform}）`,
+    `发布账号：${account.name}${account.handle ? `（${account.handle}）` : ''}`,
+    `账号 ID：${account.id}`,
+    `可见范围：${VISIBILITY_LABEL[run.visibility]}`,
+    `目标发布页：${meta.creatorUrl}`,
+    ``,
+    platform === 'xhs' ? `【小红书标题】\n${title}` : `【抖音标题/主题】\n${item.title}`,
+    ``,
+    platform === 'xhs' ? `【小红书正文】\n${body}` : `【抖音文案】\n${body}`,
+    ``,
+    `【话题标签】\n${tags || '（无）'}`,
+    ``,
+    `【素材，按顺序上传】\n${materials}`,
+    ``,
+    `【执行要求】`,
+    `1. 这是自媒体工作台派发的发布任务。先调用 smw_get 读取内容 id=${item.id} 的最新信息；如与上面不一致，以 smw_get 和平台页面为准。`,
+    `2. 使用 DSH 内置 computer use（cua_run_code）操作桌面上的 Chrome/Edge。只操作用户已授权的浏览器窗口，不读取、不输入、不询问任何密码或验证码。`,
+    `3. 打开目标发布页（${meta.creatorUrl}）；若地址变更，从创作者中心首页进入发布页。按页面实际可见的控件上传素材、填写标题/正文/标签、选择可见范围「${VISIBILITY_LABEL[run.visibility]}」，每一步后重新观察页面确认结果。`,
+    `4. 发布前再次核对：账号、标题/文案、素材、可见范围。发布后必须回到平台页面确认作品已出现，才算成功；看不到作品就不要报成功。`,
+    `5. 遇到登录失效、验证码、二次验证、实名/协议弹窗需要用户判断、页面无法识别、或 computer use 不可用时：停止操作，调用 smw_publish_report 记录 status=blocked 或 failed，写明卡在哪一步和页面提示，并附截图路径（如果已截图）。不要尝试绕过。`,
+    `6. 只处理这一条发布单，不要顺带操作其他内容或切换到其他账号。不要重复点击发布；如果无法确定是否已成功，记录 blocked。`,
+    `7. 成功后调用 smw_publish_report：{ runId: "${run.id}", status: "success", verified: true, postId?: 平台作品 ID, postUrl?: 作品链接, note?: 页面核对结果, evidence?: 截图路径或证据 }。`,
+    `8. 当前会话是执行人，工作台记录的操作者为「${actor}」。不要通过私有 API 或外部脚本绕过页面；必须用 computer use 完成页面操作。`,
+    platform === 'douyin'
+      ? `平台页面提示：当前上传页默认是「发布视频」；发图文时先点「发布图文」再上传图片。填写作品标题/作品描述后，确认「同时发布」选择「不同时发布」，并在「谁可以看」选择目标可见范围。`
+      : `平台页面提示：创作服务平台若跳转到登录页或短信验证码页，直接记录 blocked 并停止，不要尝试登录、输入验证码或绕过。`,
+  ].join('\n');
+}
+
+function beginPublish(state, payload, meta) {
+  const item = itemOrThrow(state, payload.id || payload.itemId);
+  const platform = platformOrThrow(payload.platform);
+  if (!item.platforms.includes(platform)) fail(`这篇内容没有选择平台「${PLATFORMS[platform].name}」。`);
+  if (item.status === 'published') fail('这篇内容已经发布完成，不重复发布。');
+  if (item.status !== 'ready') {
+    fail(`只有「待发布」内容可以生成发布单；当前状态是「${ITEM_STATUS_LABEL[item.status]}」。草稿请先在内容页点「标记待发布」。`);
+  }
+  if (hasActiveRun(item)) fail('这篇内容已有平台在发布中，等当前发布结束后再发下一个平台。');
+  const target = item.targets[platform];
+  if (!target) fail('发布目标不存在。');
+  if (target.publishStatus === 'published') fail(`${PLATFORMS[platform].name}已经发布成功，不重复发布。`);
+  if (target.publishStatus === 'queued' || target.publishStatus === 'publishing') {
+    fail(`${PLATFORMS[platform].name}已有发布任务在队列中。`);
+  }
+
+  validatePublishInput(item, platform);
+
+  const account = payload.accountId
+    ? findAccount(state, text(payload.accountId, 80))
+    : findAccount(state, target.accountId) || defaultAccountFor(state, platform);
+  if (!account) fail(`没有 ${PLATFORMS[platform].name} 发布账号；请先在账号页添加。`);
+  if (account.platform !== platform) fail(`账号「${account.name}」不是${PLATFORMS[platform].name}账号。`);
+  if (account.status !== 'ready') {
+    fail(`账号「${account.name}」当前是「${ACCOUNT_STATUS_LABEL[account.status]}」。请先在账号页确认浏览器已登录并标记为「已登录可用」，再生成发布单。`);
+  }
+
+  const allowedVisibility = PLATFORMS[platform].visibility;
+  let visibility;
+  if (payload.visibility !== undefined && payload.visibility !== null && payload.visibility !== '') {
+    if (!allowedVisibility.includes(payload.visibility)) {
+      fail(`${PLATFORMS[platform].name}的可见范围只能是：${allowedVisibility.map((key) => VISIBILITY_LABEL[key]).join('、')}。`);
+    }
+    visibility = payload.visibility;
+  } else {
+    visibility = normalizeVisibility(platform, target.visibility, account.defaultVisibility || 'private');
+  }
+
+  const run = {
+    id: makeId('run'),
+    platform,
+    accountId: account.id,
+    visibility,
+    status: 'queued',
+    actor: meta.actor,
+    note: '',
+    postUrl: '',
+    postId: '',
+    evidence: '',
+    verified: false,
+    createdAt: meta.at,
+    updatedAt: meta.at,
+    finishedAt: null,
+  };
+  target.accountId = account.id;
+  target.visibility = visibility;
+  target.publishStatus = 'queued';
+  target.runId = run.id;
+  target.error = '';
+  target.lastAttemptAt = meta.at;
+  target.runs = [run, ...(target.runs || [])].slice(0, 12);
+  const prompt = buildPublishPrompt({ item, platform, account, target, run, actor: meta.actor });
+  target.lastPrompt = prompt;
+  item.status = 'publishing';
+  item.updatedAt = meta.at;
+  return {
+    runId: run.id,
+    itemId: item.id,
+    platform,
+    prompt,
+    visibility,
+    account: { id: account.id, name: account.name, handle: account.handle },
+  };
+}
+
+function publishPrompt(state, payload) {
+  const item = itemOrThrow(state, payload.id || payload.itemId);
+  const platform = platformOrThrow(payload.platform);
+  const target = item.targets[platform];
+  if (!target) fail('发布目标不存在。');
+  if (target.publishStatus !== 'queued' && target.publishStatus !== 'publishing') {
+    fail('这张发布单不在进行中；请重新生成发布单。');
+  }
+  if (!target.lastPrompt) fail('找不到发布单内容，请重新生成发布单。');
+  return { prompt: target.lastPrompt, runId: target.runId, platform };
+}
+
+function publishReport(state, payload, meta) {
+  const runId = text(payload.runId, 80);
+  if (!runId) fail('缺少 runId。');
+  const status = text(payload.status, 20);
+  if (!['started', 'success', 'failed', 'blocked'].includes(status)) {
+    fail('status 只能是 started、success、failed 或 blocked。');
+  }
+  let found = null;
+  for (const item of state.items) {
+    for (const platform of item.platforms) {
+      const target = item.targets[platform];
+      if (!target) continue;
+      const run = (target.runs || []).find((entry) => entry.id === runId);
+      if (run) found = { item, platform, target, run };
+    }
+  }
+  if (!found) fail(`没有找到发布单 ${runId}。`);
+  const { item, platform, target, run } = found;
+  if (target.runId !== runId) {
+    fail('这张发布单不是该平台当前发布单；历史发布单只读，请对最新发布单回报。');
+  }
+  if (['published', 'failed', 'blocked'].includes(run.status)) {
+    fail(`发布单已经结束（${TARGET_STATUS_LABEL[run.status]}），如需重试请重新生成发布单。`);
+  }
+  if (hasOtherActiveTarget(item, platform)) {
+    fail('这篇内容还有另一个平台在发布中；先完成当前任务。');
+  }
+
+  if (status === 'started') {
+    if (run.status !== 'queued') fail('只有待执行的发布单可以标记为开始执行。');
+    run.status = 'publishing';
+    run.updatedAt = meta.at;
+    target.publishStatus = 'publishing';
+    item.updatedAt = meta.at;
+    return { runId, status: 'publishing', platform, itemId: item.id };
+  }
+
+  if (status === 'success') {
+    if (payload.verified !== true) {
+      fail('标记成功前必须先在平台页面核实作品已出现，并传 verified:true。无法核实请用 blocked。');
+    }
+    run.status = 'published';
+    run.verified = true;
+    run.postId = text(payload.postId, 200);
+    run.postUrl = safeHttpUrl(payload.postUrl, 1000);
+    run.note = multiline(payload.note, 2000);
+    run.evidence = text(payload.evidence, 1000);
+    run.finishedAt = meta.at;
+    run.updatedAt = meta.at;
+    target.publishStatus = 'published';
+    target.postId = run.postId;
+    target.postUrl = run.postUrl;
+    target.publishedAt = meta.at;
+    target.error = '';
+    item.updatedAt = meta.at;
+    syncItemPublishStatus(item, meta.at);
+    return {
+      runId,
+      status: 'published',
+      platform,
+      itemId: item.id,
+      itemStatus: item.status,
+      postUrl: run.postUrl,
+      postId: run.postId,
+    };
+  }
+
+  // failed / blocked
+  const reason = multiline(payload.note, 2000);
+  if (!reason) fail('标记为失败或阻塞时必须说明原因（note）。');
+  run.status = status === 'blocked' ? 'blocked' : 'failed';
+  run.note = reason;
+  run.evidence = text(payload.evidence, 1000);
+  run.postUrl = safeHttpUrl(payload.postUrl, 1000);
+  run.postId = text(payload.postId, 200);
+  run.finishedAt = meta.at;
+  run.updatedAt = meta.at;
+  target.publishStatus = run.status;
+  target.error = reason;
+  item.updatedAt = meta.at;
+  syncItemPublishStatus(item, meta.at);
+  return {
+    runId,
+    status: run.status,
+    platform,
+    itemId: item.id,
+    itemStatus: item.status,
+    error: reason,
+  };
+}
+
+function hasOtherActiveTarget(item, exceptPlatform) {
+  return activeTargets(item).some((target) => target.platform !== exceptPlatform
+    && (target.publishStatus === 'queued' || target.publishStatus === 'publishing'));
+}
+
+/* --------------------------------------------------------------- accounts */
+
+function addAccount(state, payload, meta) {
+  const platform = platformOrThrow(payload.platform);
+  const name = text(payload.name, 60);
+  if (!name) fail('账号名称不能为空。');
+  if (state.accounts.some((account) => account.platform === platform && account.name === name)) {
+    fail(`已经存在同名${PLATFORMS[platform].name}账号「${name}」。`);
+  }
+  const status = ACCOUNT_STATUSES.includes(payload.status) ? payload.status : 'pending';
+  const visibility = payload.defaultVisibility === undefined ? 'private' : payload.defaultVisibility;
+  if (!PLATFORMS[platform].visibility.includes(visibility)) {
+    fail(`${PLATFORMS[platform].name}的默认可见范围不合法。`);
+  }
+  const account = {
+    id: makeId('acc'),
+    platform,
+    name,
+    handle: text(payload.handle, 80),
+    status,
+    defaultVisibility: visibility,
+    profileUrl: safeHttpUrl(payload.profileUrl, 500) || PLATFORMS[platform].creatorUrl,
+    note: text(payload.note, 400),
+    statusUpdatedAt: meta.at,
+    createdAt: meta.at,
+    updatedAt: meta.at,
+  };
+  state.accounts.push(account);
+  return { accountId: account.id, account };
+}
+
+function updateAccount(state, payload, meta) {
+  const account = findAccount(state, text(payload.id || payload.accountId, 80));
+  if (!account) fail('账号不存在。');
+  if (payload.name !== undefined) {
+    const name = text(payload.name, 60);
+    if (!name) fail('账号名称不能为空。');
+    account.name = name;
+  }
+  if (payload.handle !== undefined) account.handle = text(payload.handle, 80);
+  if (payload.profileUrl !== undefined) account.profileUrl = safeHttpUrl(payload.profileUrl, 500) || PLATFORMS[account.platform].creatorUrl;
+  if (payload.note !== undefined) account.note = text(payload.note, 400);
+  if (payload.status !== undefined) {
+    if (!ACCOUNT_STATUSES.includes(payload.status)) fail('账号状态只能是 pending、ready 或 expired。');
+    if (account.status !== payload.status) {
+      account.status = payload.status;
+      account.statusUpdatedAt = meta.at;
+    }
+  }
+  if (payload.defaultVisibility !== undefined) {
+    if (!PLATFORMS[account.platform].visibility.includes(payload.defaultVisibility)) {
+      fail(`${PLATFORMS[account.platform].name}的默认可见范围不合法。`);
+    }
+    account.defaultVisibility = payload.defaultVisibility;
+  }
+  account.updatedAt = meta.at;
+  return { accountId: account.id, account };
+}
+
+/* ------------------------------------------------------------------ data */
+
+function clearSamples(state, payload, meta) {
+  const samples = state.items.filter((item) => item.sample === true);
+  const active = samples.find((item) => hasActiveRun(item));
+  if (active) fail(`示例内容《${active.title}》正在发布中，发布结束后才能清除示例数据。`);
+  if (payload.confirm !== true) fail('清除示例数据需要 confirm:true。');
+  state.items = state.items.filter((item) => item.sample !== true);
+  return { removed: samples.length };
+}
+
+function writingPrompt(state, payload) {
+  const item = itemOrThrow(state, payload.id || payload.itemId);
+  const platformNames = (item.platforms || []).map((platform) => PLATFORMS[platform].name).join('、');
+  return {
+    itemId: item.id,
+    prompt: [
+      `【自媒体工作台 · 写作任务】`,
+      `请先调用 smw_get 读取内容 id=${item.id} 的最新信息。`,
+      `平台：${platformNames}；形式：${item.format === 'video' ? '视频' : '图文'}。`,
+      item.notes ? `我的写作要求 / 备注：\n${item.notes}` : '我还没有填写写作要求；如果信息不足，先问我一个最关键的问题。',
+      '',
+      '请直接为这篇内容写（或改写）平台文案：',
+      '- 工作标题（同时作为默认小红书标题）',
+      '- 小红书标题（不超过 20 字）、小红书正文（不超过 1000 字）',
+      '- 抖音文案（不超过 1000 字）',
+      '- 3 到 6 个话题标签（不带 #）',
+      '',
+      '写完后调用 smw_update，只更新 title、titleXhs、body、captionDouyin、tags，不要改平台、素材、排期、备注和状态。语言自然、具体，不编造事实；最后用一两句话说明改了什么。',
+    ].join('\n'),
+  };
+}
+
+/* -------------------------------------------------------------- monitoring */
+
+function monitorReport(state, payload, meta) {
+  const item = itemOrThrow(state, payload.id || payload.itemId);
+  const platform = platformOrThrow(payload.platform);
+  const target = item.targets[platform];
+  if (!target) fail(`这篇内容没有 ${PLATFORMS[platform].name} 平台目标。`);
+  const wantsModeration = payload.state !== undefined || payload.moderationState !== undefined;
+  const hasMetrics = payload.metrics !== undefined && payload.metrics !== null;
+  if (!wantsModeration && !hasMetrics) {
+    fail('至少提供平台状态 state（如 reviewing/live/private/rejected/removed）或 metrics 数据指标。');
+  }
+  if (target.publishStatus !== 'published') {
+    fail('只有已发布成功的平台目标才能记录平台页面状态和数据。');
+  }
+  if (wantsModeration) {
+    const stateValue = String(payload.state !== undefined ? payload.state : payload.moderationState).trim();
+    if (!MODERATION_STATES.includes(stateValue)) {
+      fail(`平台状态只能是：${MODERATION_STATES.join(' / ')}。`);
+    }
+    target.moderation = {
+      state: stateValue,
+      note: text(payload.note, 300) || text(payload.moderationNote, 300),
+      checkedAt: meta.at,
+      evidence: text(payload.evidence, 1000),
+    };
+  }
+  if (hasMetrics) {
+    if (typeof payload.metrics !== 'object' || Array.isArray(payload.metrics)) fail('metrics 必须是对象。');
+    const snapshot = { capturedAt: meta.at, note: text(payload.metrics.note, 300) };
+    let count = 0;
+    for (const key of METRIC_KEYS) {
+      const value = payload.metrics[key];
+      if (value === undefined || value === null || value === '') {
+        snapshot[key] = null;
+        continue;
+      }
+      const number = Number(value);
+      if (!Number.isFinite(number) || number < 0) fail(`指标 ${key} 必须是非负数字。`);
+      snapshot[key] = Math.round(number);
+      count += 1;
+    }
+    if (!count) fail('metrics 里至少要有一个数值，例如 views、likes、comments、favorites、shares 或 followers。');
+    target.metrics = snapshot;
+    target.metricsHistory = [...(target.metricsHistory || []), snapshot].slice(-30);
+  }
+  item.updatedAt = meta.at;
+  return {
+    itemId: item.id,
+    platform,
+    moderationState: target.moderation ? target.moderation.state : 'unknown',
+    moderationLabel: MODERATION_LABEL[target.moderation ? target.moderation.state : 'unknown'] || '未知',
+    metrics: target.metrics || null,
+  };
+}
+
+function monitorPrompt(state, payload) {
+  const platformFilter = payload.platform ? platformOrThrow(payload.platform) : null;
+  const rows = [];
+  for (const item of state.items || []) {
+    for (const target of activeTargets(item)) {
+      if (platformFilter && target.platform !== platformFilter) continue;
+      if (target.publishStatus !== 'published') continue;
+      const account = state.accounts.find((row) => row.id === target.accountId);
+      const mod = target.moderation || { state: 'unknown', checkedAt: null };
+      const metricsAt = target.metrics ? target.metrics.capturedAt : null;
+      rows.push([
+        `- ${PLATFORMS[target.platform].name}：《${item.title}》`,
+        `  内容 id=${item.id} | 平台=${target.platform} | 账号=${account ? account.name : '未绑定'}`,
+        `  发布单=${target.runId || '无'} | 可见范围=${VISIBILITY_LABEL[target.visibility] || target.visibility}`,
+        `  当前记录的平台状态=${MODERATION_LABEL[mod.state] || mod.state}（上次核实 ${mod.checkedAt || '从未'}）`,
+        `  上次数据快照=${metricsAt || '从未'}`,
+        target.postUrl ? `  作品链接=${target.postUrl}` : '',
+      ].filter(Boolean).join('\n'));
+    }
+  }
+  if (!rows.length) fail('还没有已发布成功的平台目标，暂时没有可刷新的平台数据。');
+  return {
+    prompt: [
+      '【自媒体工作台 · 发布监控任务】',
+      '请帮我检查下面这些已发布目标在平台页面上的当前状态和数据。只读查看，使用 DSH 内置 computer use（cua_run_code）操作桌面上的 Chrome/Edge。',
+      '',
+      ...rows,
+      '',
+      '要做的事：',
+      '1. 打开对应平台的创作者中心管理页（小红书：创作服务平台 → 笔记管理；抖音：创作者中心 → 内容管理）。如果登录失效、出现验证码、风控页或页面无法识别，就停下说明卡在哪一步，不要绕过，不要输入或询问密码/验证码，也不要动用私有 API 或外部脚本。',
+      '2. 只针对上面列出的目标，按标题、发布时间、封面、可见范围在列表中核找到对应作品。不要修改、删除、重新发布任何内容，也不要操作其他作品。',
+      '3. 读取作品在页面当前显示的状态和可见范围（比如 审核中、已发布、仅自己可见、未通过、已删除等）。用 smw_monitor_report 回写：id、platform、state、note、可选 evidence。state 只能取 reviewing（审核中）、live（已发布/公开）、private（已发布/私密）、rejected（未通过）、removed（已删除/下架）、unknown（无法判断）。',
+      '4. 如果作品页面或列表显示了数据，只读取实际可见的数字：views（观看/浏览/播放）、likes（点赞/赞）、comments（评论）、favorites（收藏）、shares（分享）、followers（涨粉，如果有）。调用 smw_monitor_report 时传 metrics 对象，可只传页面看到的字段；看不到或显示“—”的字段不要填、不要估算。',
+      '5. 每条目标可分别调用 smw_monitor_report（参数：{ id, platform, state, note, metrics, evidence }）。如果你一次看到多条作品，就对每条各调用一次。不要用 smw_update 改文案，也不要改发布记录——只记录平台页面观察到的状态和数据。',
+      '6. 最后用一两句话汇报：每条目标核实到的平台状态、读取到的数据（或为什么没有数据）、以及是否已回写。如果某平台未登录或无法核实，直接说明，不要编造数字。',
+    ].join('\n'),
+  };
+}
+
+/* ----------------------------------------------------------------- router */
+
+export const ACTIONS = {
+  create_item: createItem,
+  update_item: updateItem,
+  transition: transitionItem,
+  begin_publish: beginPublish,
+  publish_prompt: publishPrompt,
+  publish_report: publishReport,
+  account_add: addAccount,
+  account_update: updateAccount,
+  clear_samples: clearSamples,
+  writing_prompt: writingPrompt,
+  monitor_report: monitorReport,
+  monitor_prompt: monitorPrompt,
+};
+
+export function performAction(state, action, payload, meta) {
+  const handler = ACTIONS[action];
+  if (typeof handler !== 'function') fail(`未知操作：${String(action)}`);
+  return handler(state, payload || {}, meta);
+}
+
+/** Run one action against the shared store. UI routes and DSH tools both call this. */
+export function runAction(action, payload = {}, options = {}) {
+  const meta = {
+    at: new Date().toISOString(),
+    actor: text(options.actor || payload.actor, 40) || '我',
+  };
+  return mutateState((state) => performAction(state, action, payload, meta));
+}

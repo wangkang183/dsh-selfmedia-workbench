@@ -1,0 +1,295 @@
+/**
+ * Host half of the personal self-media workbench.
+ *
+ *   GET  /selfmedia-workbench/state   → the shared state
+ *   POST /selfmedia-workbench/action  → one action from actions.js
+ *   POST /selfmedia-workbench/write   → AI copywriting with the DSH model route
+ *
+ * The same state and actions feed the sidebar UI and the smw_* DSH tools.
+ * Nothing here talks to Xiaohongshu or Douyin directly: publishing is handed
+ * to the current session as a computer-use runbook.
+ */
+import { loadState, stats } from './store.js';
+import { runAction } from './actions.js';
+import { createTools } from './tools.js';
+import { writeCopy } from './writing.js';
+import { publicImageSettings, updateImageSettings } from './settings.js';
+import { generateImage } from './imagegen.js';
+
+export const inject = ['webServer'];
+
+const ROUTE = '/selfmedia-workbench';
+const STATE_ROUTE = `${ROUTE}/state`;
+const ACTION_ROUTE = `${ROUTE}/action`;
+const WRITE_ROUTE = `${ROUTE}/write`;
+const IMAGE_SETTINGS_ROUTE = `${ROUTE}/image-settings`;
+const IMAGE_GENERATE_ROUTE = `${ROUTE}/image-generate`;
+const BODY_LIMIT = 256 * 1024;
+
+const PROMPT = [
+  '个人自媒体工作台（仅小红书和抖音）在左侧导航「自媒体工作台（个人版）」，点击后是整页工作台，页面顶部为 看板 / 内容 / 发布 / 账号。没有团队和审核流程，个人确认即可。',
+  '用户要写文案时：可以直接在页面内容编辑里用「AI 写文案」，也可以由你用 smw_create / smw_update 把文案写进工作台；写之前先 smw_get 看标题和备注要求，写完只改文案与标签，不改平台、素材、排期。',
+  '用户要生成封面或配图时：DeepSeek 默认文本模型不能生图。引导用户在工作台右上角的图片模型设置（或内容编辑页的「填写生图模型」）填写一个支持 OpenAI 兼容 /images/generations 的图片模型：接口地址、模型名和 API Key。配置保存在本机，不要把 API Key 写进对话、内容或发布单。配置好后，用户可在内容编辑页点「AI 生成配图」，新图路径会加入素材。',
+  '用户说发布、发帖或安排发布时：先用 smw_list/smw_get 查看内容和账号状态；草稿先标记为待发布（页面按钮或 smw_transition mark_ready），再用 smw_begin_publish 生成发布单。',
+  '拿到发布单后必须用 DSH 内置 computer use（cua_run_code）在桌面浏览器里按发布单操作，完成后用 smw_publish_report 回写；只有 platform 页面核实作品出现才能报 success，遇到登录失效、验证码、风控或页面不可识别就停下并报 blocked/failed，不要绕过，不要保存或询问密码。',
+  '发布只针对用户指定的那一条内容和一个平台，不重复点击发布，不改动无关窗口；发布单里的「仅自己可见」等可见范围要严格遵守。',
+  '用户问发布状态或数据时：先用 smw_list resource=monitor 看已记录的平台状态、数据快照和需要关注项；要刷新时，用 computer use 只读查看桌面浏览器里对应平台创作中心的作品管理页，把页面实际显示的状态和数字用 smw_monitor_report 回写。只填看到的数字，看不到就不要填、不要估算；只读查看，不修改或删除作品；登录失效、验证码或风控就停下说明卡点。',
+  '用户说「清掉示例」时才调用 smw_clear_samples，并且必须传 confirm:true。',
+].join('');
+
+function getService(ctx, name) {
+  try {
+    return typeof ctx.get === 'function' ? ctx.get(name) : undefined;
+  } catch (err) {
+    return undefined;
+  }
+}
+
+function writeHead(res, status) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
+}
+
+function sendJson(res, status, value) {
+  try {
+    writeHead(res, status);
+    res.end(JSON.stringify(value));
+  } catch (err) {
+    try { res.destroy(); } catch (err2) { /* already closed */ }
+  }
+}
+
+function fail(res, status, message, code) {
+  sendJson(res, status, { ok: false, error: message, code: code || 'error' });
+}
+
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new Error('请求体过大'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+async function handleState(ctx, req, res) {
+  if (req.method === 'OPTIONS') {
+    writeHead(res, 204);
+    res.end();
+    return;
+  }
+  if (req.method !== 'GET') {
+    fail(res, 405, '只支持 GET 或 POST。', 'method');
+    return;
+  }
+  const state = loadState();
+  sendJson(res, 200, { ok: true, state, stats: stats(state) });
+}
+
+async function handleAction(ctx, req, res) {
+  if (req.method === 'OPTIONS') {
+    writeHead(res, 204);
+    res.end();
+    return;
+  }
+  if (req.method !== 'POST') {
+    fail(res, 405, '只支持 POST。', 'method');
+    return;
+  }
+  let payload;
+  try {
+    const raw = await readBody(req, BODY_LIMIT);
+    payload = raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    fail(res, 400, '请求不是有效的 JSON。', 'bad-json');
+    return;
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    fail(res, 400, '请求必须是 JSON 对象。', 'bad-json');
+    return;
+  }
+  const action = typeof payload.action === 'string' ? payload.action.trim() : '';
+  if (!action) {
+    fail(res, 400, '缺少 action。', 'missing-action');
+    return;
+  }
+  try {
+    const { state, result } = runAction(action, payload, { actor: payload.actor });
+    sendJson(res, 200, { ok: true, state, result, stats: stats(state) });
+  } catch (err) {
+    fail(res, 400, String((err && err.message) || err), 'action-failed');
+  }
+}
+
+async function handleWrite(ctx, req, res) {
+  if (req.method === 'OPTIONS') {
+    writeHead(res, 204);
+    res.end();
+    return;
+  }
+  if (req.method !== 'POST') {
+    fail(res, 405, '只支持 POST。', 'method');
+    return;
+  }
+  let payload;
+  try {
+    const raw = await readBody(req, BODY_LIMIT);
+    payload = raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    fail(res, 400, '请求不是有效的 JSON。', 'bad-json');
+    return;
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    fail(res, 400, '请求必须是 JSON 对象。', 'bad-json');
+    return;
+  }
+  try {
+    const result = await writeCopy(ctx, payload);
+    sendJson(res, 200, { ok: true, result });
+  } catch (err) {
+    // Keep model failures inline-friendly for the editor instead of a page error.
+    sendJson(res, 200, { ok: false, error: String((err && err.message) || err), code: 'write-failed' });
+  }
+}
+
+async function handleImageSettings(ctx, req, res) {
+  if (req.method === 'OPTIONS') {
+    writeHead(res, 204);
+    res.end();
+    return;
+  }
+  if (req.method === 'GET') {
+    sendJson(res, 200, { ok: true, image: publicImageSettings() });
+    return;
+  }
+  if (req.method !== 'POST') {
+    fail(res, 405, '只支持 GET 或 POST。', 'method');
+    return;
+  }
+  let payload;
+  try {
+    const raw = await readBody(req, BODY_LIMIT);
+    payload = raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    fail(res, 400, '请求不是有效的 JSON。', 'bad-json');
+    return;
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    fail(res, 400, '请求必须是 JSON 对象。', 'bad-json');
+    return;
+  }
+  try {
+    sendJson(res, 200, { ok: true, image: updateImageSettings(payload) });
+  } catch (err) {
+    fail(res, 400, String((err && err.message) || err), 'image-settings');
+  }
+}
+
+async function handleImageGenerate(ctx, req, res) {
+  if (req.method === 'OPTIONS') {
+    writeHead(res, 204);
+    res.end();
+    return;
+  }
+  if (req.method !== 'POST') {
+    fail(res, 405, '只支持 POST。', 'method');
+    return;
+  }
+  let payload;
+  try {
+    const raw = await readBody(req, BODY_LIMIT);
+    payload = raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    fail(res, 400, '请求不是有效的 JSON。', 'bad-json');
+    return;
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    fail(res, 400, '请求必须是 JSON 对象。', 'bad-json');
+    return;
+  }
+  try {
+    const result = await generateImage(payload);
+    sendJson(res, 200, { ok: true, result });
+  } catch (err) {
+    // Upstream image service errors are shown inline in the editor.
+    sendJson(res, 200, { ok: false, error: String((err && err.message) || err), code: 'image-generate' });
+  }
+}
+
+function registerRoute(ctx, server, path, handler) {
+  try {
+    ctx.effect(() => server.register({
+      kind: 'exact',
+      path,
+      // DSH 0.3 carrier gate: Host/Origin + the caller's DSH credential are
+      // checked by Connection before this handler runs (the default; explicit
+      // here so the security contract is visible).
+      auth: 'required',
+      handler: (req, res) => {
+        handler(ctx, req, res).catch((err) => fail(res, 500, String((err && err.message) || err), 'internal'));
+      },
+    }));
+  } catch (err) {
+    try { console.warn('[selfmedia-workbench] route registration failed', path, err); } catch (err2) { /* no console */ }
+  }
+}
+
+function registerTools(ctx) {
+  const tools = getService(ctx, 'tools');
+  if (!tools || typeof tools.register !== 'function') return;
+  let definitions;
+  try {
+    definitions = createTools();
+  } catch (err) {
+    try { console.warn('[selfmedia-workbench] tool definitions failed', err); } catch (err2) { /* no console */ }
+    return;
+  }
+  for (const definition of definitions) {
+    try {
+      ctx.effect(() => tools.register(definition));
+    } catch (err) {
+      try { console.warn('[selfmedia-workbench] tool registration failed', definition && definition.name, err); } catch (err2) { /* no console */ }
+    }
+  }
+}
+
+function registerPrompt(ctx) {
+  const prompt = getService(ctx, 'systemPrompt');
+  if (!prompt || typeof prompt.section !== 'function') return;
+  try {
+    ctx.effect(() => prompt.section({
+      name: 'selfmedia-workbench',
+      order: 181,
+      text: PROMPT,
+    }));
+  } catch (err) {
+    try { console.warn('[selfmedia-workbench] prompt section failed', err); } catch (err2) { /* no console */ }
+  }
+}
+
+export function apply(ctx) {
+  const server = getService(ctx, 'webServer');
+  if (server && typeof server.register === 'function') {
+    registerRoute(ctx, server, STATE_ROUTE, handleState);
+    registerRoute(ctx, server, ACTION_ROUTE, handleAction);
+    registerRoute(ctx, server, WRITE_ROUTE, handleWrite);
+    registerRoute(ctx, server, IMAGE_SETTINGS_ROUTE, handleImageSettings);
+    registerRoute(ctx, server, IMAGE_GENERATE_ROUTE, handleImageGenerate);
+  } else {
+    try { console.warn('[selfmedia-workbench] webServer unavailable; UI data routes not registered'); } catch (err) { /* no console */ }
+  }
+  registerTools(ctx);
+  registerPrompt(ctx);
+}

@@ -1,0 +1,14 @@
+# local runtime data (normally lives under DSH_HOME, not this folder)
+state.json
+settings.json
+generated/
+*.state.json
+*.log
+*.tmp
+
+# dependencies / editors / OS
+node_modules/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
