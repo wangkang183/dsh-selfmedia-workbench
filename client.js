@@ -74,8 +74,12 @@ window.__ModuleLoader__.load({
       image_api_key_new: '你的生图服务 API Key',
       image_api_key_hint: '密钥只保存在本机设置里，不会写进内容数据，也不会回传给浏览器显示；不要把它写进对话或发布单。',
       image_size: '生成图片尺寸',
-      image_model_note: 'DeepSeek 默认模型不能生图；模型名和接口地址以你选择的图片服务文档为准。保存后，到内容编辑页点「AI 生成配图」试一张；生成会消耗该服务的额度。',
+      image_model_note: 'DeepSeek 默认模型不能生图；模型名和接口地址以你选择的图片服务文档为准。可以先点「测试连接」验证，再保存；保存后到内容编辑页点「AI 生成配图」。生成会消耗该服务的额度。',
       image_saved: '生图模型设置已保存',
+      image_test: '测试连接',
+      image_testing: '测试中…',
+      image_test_hint: '会向当前填写的服务真实发送一次小图生成请求，用来验证地址、模型和密钥（会消耗少量生图额度）；测试图只校验不保存，不会加入素材。换了接口地址时，需要重新输入该服务的 API Key。',
+      image_test_ok: '连接成功：{model} 返回了可用的 {kind} 图片（{bytes} 字节，用时 {ms} 毫秒）。测试请求也可能已计费。',
       mark_ready: '标记待发布',
       reopen: '退回草稿',
       archive_action: '归档',
@@ -554,6 +558,18 @@ window.__ModuleLoader__.load({
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
       if (data.ok === false) throw new Error(data.error || 'AI 生成配图失败');
+      return data.result;
+    }
+
+    async function apiTestImage(payload) {
+      const response = await fetch(`${BASE}/image-test`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload || {}),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      if (data.ok === false) throw new Error(data.error || '生图模型连接测试失败');
       return data.result;
     }
 
@@ -2726,6 +2742,14 @@ window.__ModuleLoader__.load({
       const [size, setSize] = useState(current.size || '1024x1536');
       const [error, setError] = useState('');
       const [saving, setSaving] = useState(false);
+      const [testing, setTesting] = useState(false);
+      const [testResult, setTestResult] = useState(null);
+      const [testError, setTestError] = useState('');
+
+      function resetTest() {
+        setTestError('');
+        setTestResult(null);
+      }
 
       useEffect(() => {
         const onKeyDown = (event) => {
@@ -2737,7 +2761,7 @@ window.__ModuleLoader__.load({
 
       async function submit(event) {
         event.preventDefault();
-        if (saving) return;
+        if (saving || testing) return;
         setError('');
         if (!baseUrl.trim()) { setError('请填写生图接口地址，例如 https://api.openai.com/v1。'); return; }
         if (!model.trim()) { setError('请填写生图模型名，以你的服务商文档为准。'); return; }
@@ -2757,9 +2781,39 @@ window.__ModuleLoader__.load({
         props.onClose();
       }
 
+      async function testConnection() {
+        if (testing || saving) return;
+        setTestError('');
+        setTestResult(null);
+        if (!baseUrl.trim()) { setTestError('请填写生图接口地址，例如 https://api.openai.com/v1。'); return; }
+        if (!model.trim()) { setTestError('请填写生图模型名，以你的服务商文档为准。'); return; }
+        if (!apiKey.trim() && !current.hasKey) { setTestError('请填写生图服务的 API Key。'); return; }
+        setTesting(true);
+        try {
+          const result = await apiTestImage({
+            baseUrl: baseUrl.trim(),
+            model: model.trim(),
+            apiKey: apiKey.trim(),
+            size,
+          });
+          setTestResult(result);
+        } catch (err) {
+          setTestError(String((err && err.message) || err));
+        } finally {
+          setTesting(false);
+        }
+      }
+
       const savedKeyPlaceholder = current.hasKey
         ? T.image_api_key_saved.replace('{hint}', current.keyHint || '')
         : T.image_api_key_new;
+      const testSuccessText = testResult
+        ? T.image_test_ok
+          .replace('{model}', String(testResult.model || model || ''))
+          .replace('{kind}', String(testResult.kind || 'image').replace(/^image\//i, '').toUpperCase())
+          .replace('{bytes}', String(testResult.bytes || 0))
+          .replace('{ms}', String(testResult.elapsedMs || 0))
+        : '';
 
       return h('div', { className: 'smw-backdrop', role: 'presentation', onMouseDown: (event) => { if (event.target === event.currentTarget) props.onClose(); } },
         h('div', { className: 'smw-sheet smw-image-settings-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': T.image_settings },
@@ -2768,21 +2822,25 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'smw-icon-btn', title: T.form_cancel, 'aria-label': T.form_cancel, onClick: props.onClose }, h(Icon, { name: 'close', size: 16 }))),
           h('p', { className: 'smw-sheet-note' }, T.image_settings_intro),
           error ? h('div', { className: 'smw-form-error' }, error) : null,
+          testError ? h('div', { className: 'smw-form-error' }, testError) : null,
+          testResult ? h('div', { className: 'smw-note-card', style: { marginBottom: 12 } },
+            h('div', { className: 'smw-check-label' }, T.image_test),
+            h('div', { className: 'smw-hint' }, testSuccessText)) : null,
           h('form', { onSubmit: submit, noValidate: true },
             h('label', { className: 'smw-field' },
               h('span', { className: 'smw-label' }, T.image_base_url),
-              h('input', { className: 'smw-input', value: baseUrl, onChange: (event) => setBaseUrl(event.target.value), placeholder: T.image_base_url_ph, spellCheck: false, autoComplete: 'off' }),
+              h('input', { className: 'smw-input', value: baseUrl, onChange: (event) => { setBaseUrl(event.target.value); resetTest(); }, placeholder: T.image_base_url_ph, spellCheck: false, autoComplete: 'off' }),
               h('span', { className: 'smw-hint' }, T.image_base_url_hint)),
             h('label', { className: 'smw-field' },
               h('span', { className: 'smw-label' }, T.image_model),
-              h('input', { className: 'smw-input', value: model, onChange: (event) => setModel(event.target.value), placeholder: T.image_model_ph, spellCheck: false, autoComplete: 'off' })),
+              h('input', { className: 'smw-input', value: model, onChange: (event) => { setModel(event.target.value); resetTest(); }, placeholder: T.image_model_ph, spellCheck: false, autoComplete: 'off' })),
             h('label', { className: 'smw-field' },
               h('span', { className: 'smw-label' }, T.image_api_key),
               h('input', {
                 className: 'smw-input',
                 type: 'password',
                 value: apiKey,
-                onChange: (event) => setApiKey(event.target.value),
+                onChange: (event) => { setApiKey(event.target.value); resetTest(); },
                 placeholder: savedKeyPlaceholder,
                 autoComplete: 'off',
                 spellCheck: false,
@@ -2790,14 +2848,16 @@ window.__ModuleLoader__.load({
               h('span', { className: 'smw-hint' }, T.image_api_key_hint)),
             h('label', { className: 'smw-field' },
               h('span', { className: 'smw-label' }, T.image_size),
-              h('select', { className: 'smw-select', value: size, onChange: (event) => setSize(event.target.value) },
+              h('select', { className: 'smw-select', value: size, onChange: (event) => { setSize(event.target.value); resetTest(); } },
                 h('option', { value: '1024x1536' }, '竖图 · 1024×1536（推荐：小红书封面）'),
                 h('option', { value: '1024x1024' }, '方图 · 1024×1024'),
                 h('option', { value: '1536x1024' }, '横图 · 1536×1024'))),
             h('div', { className: 'smw-hint', style: { marginTop: 4 } }, T.image_model_note),
+            h('div', { className: 'smw-hint', style: { marginTop: 6 } }, T.image_test_hint),
             h('div', { className: 'smw-sheet-actions' },
-              h('button', { type: 'button', className: 'smw-btn is-ghost', onClick: props.onClose, disabled: saving }, T.form_cancel),
-              h('button', { type: 'submit', className: 'smw-btn is-primary', disabled: saving }, saving ? '保存中…' : T.form_save)))));
+              h('button', { type: 'button', className: 'smw-btn is-ghost', onClick: props.onClose, disabled: saving || testing }, T.form_cancel),
+              h('button', { type: 'button', className: 'smw-btn is-ghost', onClick: testConnection, disabled: saving || testing }, testing ? T.image_testing : T.image_test),
+              h('button', { type: 'submit', className: 'smw-btn is-primary', disabled: saving || testing }, saving ? '保存中…' : T.form_save))))); 
     }
 
     const SELECT_DRAFT = (snapshot) => (snapshot && typeof snapshot.draft === 'string' ? snapshot.draft : '');

@@ -14,7 +14,7 @@ import { runAction } from './actions.js';
 import { createTools } from './tools.js';
 import { writeCopy } from './writing.js';
 import { publicImageSettings, updateImageSettings } from './settings.js';
-import { generateImage } from './imagegen.js';
+import { generateImage, testImageConnection } from './imagegen.js';
 
 export const inject = ['webServer'];
 
@@ -24,6 +24,7 @@ const ACTION_ROUTE = `${ROUTE}/action`;
 const WRITE_ROUTE = `${ROUTE}/write`;
 const IMAGE_SETTINGS_ROUTE = `${ROUTE}/image-settings`;
 const IMAGE_GENERATE_ROUTE = `${ROUTE}/image-generate`;
+const IMAGE_TEST_ROUTE = `${ROUTE}/image-test`;
 const BODY_LIMIT = 256 * 1024;
 
 const PROMPT = [
@@ -230,6 +231,37 @@ async function handleImageGenerate(ctx, req, res) {
   }
 }
 
+async function handleImageTest(ctx, req, res) {
+  if (req.method === 'OPTIONS') {
+    writeHead(res, 204);
+    res.end();
+    return;
+  }
+  if (req.method !== 'POST') {
+    fail(res, 405, '只支持 POST。', 'method');
+    return;
+  }
+  let payload;
+  try {
+    const raw = await readBody(req, BODY_LIMIT);
+    payload = raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    fail(res, 400, '请求不是有效的 JSON。', 'bad-json');
+    return;
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    fail(res, 400, '请求必须是 JSON 对象。', 'bad-json');
+    return;
+  }
+  try {
+    const result = await testImageConnection(payload);
+    sendJson(res, 200, { ok: true, result });
+  } catch (err) {
+    // Connectivity/auth/model errors are shown inline in the settings dialog.
+    sendJson(res, 200, { ok: false, error: String((err && err.message) || err), code: 'image-test' });
+  }
+}
+
 function registerRoute(ctx, server, path, handler) {
   try {
     ctx.effect(() => server.register({
@@ -289,6 +321,7 @@ export function apply(ctx) {
     registerRoute(ctx, server, WRITE_ROUTE, handleWrite);
     registerRoute(ctx, server, IMAGE_SETTINGS_ROUTE, handleImageSettings);
     registerRoute(ctx, server, IMAGE_GENERATE_ROUTE, handleImageGenerate);
+    registerRoute(ctx, server, IMAGE_TEST_ROUTE, handleImageTest);
   } else {
     try { console.warn('[selfmedia-workbench] webServer unavailable; UI data routes not registered'); } catch (err) { /* no console */ }
   }

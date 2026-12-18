@@ -74,6 +74,36 @@ try {
   assert.equal(changedModel.keyHint, '3456');
   assert.equal(settings.getImageSettings().apiKey, SECRET);
   settings.updateImageSettings({ model: 'test-image-model', size: '1024x1024' });
+  assert.throws(
+    () => settings.updateImageSettings({ baseUrl: `http://127.0.0.1:${port}/v2`, model: 'test-image-model' }),
+    /接口地址变了/,
+    'a saved key must not be reused after the base URL changes',
+  );
+
+  // Test an unsaved candidate: one real image request, validated then discarded.
+  const tested = await imagegen.testImageConnection({ model: 'test-image-model', size: '1024x1024' });
+  assert.equal(tested.ok, true);
+  assert.equal(tested.kind, 'image/png');
+  assert.ok(tested.bytes > 0);
+  assert.ok(tested.elapsedMs >= 0);
+  assert.equal(lastRequest.auth, `Bearer ${SECRET}`, 'same-base test can reuse the saved key');
+  assert.match(lastRequest.body.prompt, /light-gray square/i);
+  assert.equal(existsSync(imagegen.GENERATED_DIR), false, 'connectivity test does not save the test image');
+
+  const candidateTest = await imagegen.testImageConnection({
+    baseUrl: `http://127.0.0.1:${port}/v1`,
+    model: 'candidate-image-model',
+    apiKey: 'sk-candidate-123456',
+  });
+  assert.equal(candidateTest.ok, true);
+  assert.equal(candidateTest.model, 'candidate-image-model');
+  assert.equal(lastRequest.auth, 'Bearer sk-candidate-123456');
+  assert.equal(settings.getImageSettings().model, 'test-image-model', 'testing unsaved values does not change settings');
+  await assert.rejects(
+    () => imagegen.testImageConnection({ baseUrl: `http://127.0.0.1:${port}/v2`, model: 'candidate-image-model' }),
+    /新的接口地址/,
+    'a different base URL requires a newly entered key',
+  );
 
   const result = await imagegen.generateImage({ prompt: '一幅用于测试的极简封面图' });
   assert.equal(lastRequest.url, '/v1/images/generations');
@@ -104,6 +134,7 @@ try {
   const cleared = settings.updateImageSettings({ clearKey: true });
   assert.equal(cleared.ready, false);
   assert.equal(cleared.hasKey, false);
+  await assert.rejects(() => imagegen.testImageConnection({ baseUrl: '', model: '', apiKey: '' }), /请先填写接口地址/);
 
   console.log('selfmedia-workbench image tests passed');
 } finally {

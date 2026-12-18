@@ -5,16 +5,19 @@
  * fills in an image model in the workbench settings, this module calls
  * `POST {baseUrl}/images/generations`, saves the returned bytes locally and
  * returns an absolute material path that can be attached to a content item.
+ * The settings dialog can also test a candidate configuration with one tiny
+ * request without saving the image or changing the stored configuration.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DATA_DIR } from './store.js';
-import { getImageSettings, imageReady } from './settings.js';
+import { IMAGE_SIZES, getImageSettings, imageReady } from './settings.js';
 
 export const GENERATED_DIR = join(DATA_DIR, 'generated');
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 180_000;
+const TEST_PROMPT = 'A simple flat illustration: one light-gray square centered on a white background. No text, no logos.';
 
 function redact(value, secret) {
   let out = String(value === null || value === undefined ? '' : value);
@@ -71,14 +74,13 @@ function buildPrompt(prompt, title, notes) {
   return '';
 }
 
-export async function generateImage(payload = {}) {
-  const image = getImageSettings();
-  if (!imageReady(image)) {
-    throw new Error('还没有配置生图模型：请点「填写生图模型」，填入 OpenAI 兼容的接口地址、模型名和 API Key。');
-  }
-  const prompt = buildPrompt(payload.prompt, payload.title, payload.notes);
-  if (!prompt) throw new Error('先写一句画面描述，再让 AI 生成配图。');
-  const baseUrl = String(image.baseUrl).replace(/\/+$/, '');
+function normalizeBaseUrl(value) {
+  return String(value || '').trim().replace(/\/+$/, '').replace(/\/images\/generations$/i, '').replace(/\/+$/, '');
+}
+
+/** Send the request, parse b64_json or URL responses, and validate the image bytes. */
+async function requestImageBytes(image, prompt) {
+  const baseUrl = normalizeBaseUrl(image.baseUrl);
   const endpoint = `${baseUrl}/images/generations`;
   let origin;
   try { origin = new URL(baseUrl).origin; } catch (err) { throw new Error('生图接口地址不是有效 URL，请到生图设置里重新填写。'); }
@@ -140,6 +142,17 @@ export async function generateImage(payload = {}) {
   if (buffer.length < 32) throw new Error('生图服务返回的图片数据无效。');
   const kind = imageKind(buffer, mime);
   if (!kind) throw new Error('生图服务返回的文件不是可识别的 PNG/JPEG/WebP 图片。');
+  return { buffer, kind, baseUrl };
+}
+
+export async function generateImage(payload = {}) {
+  const image = getImageSettings();
+  if (!imageReady(image)) {
+    throw new Error('还没有配置生图模型：请点「填写生图模型」，填入 OpenAI 兼容的接口地址、模型名和 API Key。');
+  }
+  const prompt = buildPrompt(payload.prompt, payload.title, payload.notes);
+  if (!prompt) throw new Error('先写一句画面描述，再让 AI 生成配图。');
+  const { buffer, kind } = await requestImageBytes(image, prompt);
 
   mkdirSync(GENERATED_DIR, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -156,5 +169,38 @@ export async function generateImage(payload = {}) {
     model: image.model,
     prompt,
     createdAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Test unsaved dialog values with one tiny real generation request.
+ * The image is checked and discarded (not saved, not attached to content).
+ * A saved API key is only reused when the candidate base URL is the same,
+ * so a key from one service cannot be sent to a different endpoint.
+ */
+export async function testImageConnection(payload = {}) {
+  const saved = getImageSettings();
+  const baseUrl = normalizeBaseUrl(payload.baseUrl !== undefined ? payload.baseUrl : saved.baseUrl);
+  const model = String(payload.model !== undefined ? payload.model : saved.model || '').trim().slice(0, 200);
+  let size = String(payload.size !== undefined ? payload.size || '' : saved.size || '').trim();
+  if (!baseUrl && !model) throw new Error('请先填写接口地址、生图模型名和 API Key，再测试连接。');
+  if (!/^https?:\/\/[^\s]+$/i.test(baseUrl)) throw new Error('测试前请填写以 http:// 或 https:// 开头的接口地址。');
+  if (!model) throw new Error('请填写生图模型名。');
+  if (size && !IMAGE_SIZES.includes(size)) throw new Error('图片尺寸只能是 1024x1024、1024x1536 或 1536x1024。');
+  let apiKey = typeof payload.apiKey === 'string' ? payload.apiKey.trim() : '';
+  if (!apiKey) {
+    if (saved.apiKey && normalizeBaseUrl(saved.baseUrl) === baseUrl) apiKey = saved.apiKey;
+    else throw new Error('要测试新的接口地址，请先在弹窗里输入这个服务的 API Key。已保存的密钥只用于原接口地址。');
+  }
+  const started = Date.now();
+  const { buffer, kind } = await requestImageBytes({ baseUrl, model, apiKey, size }, TEST_PROMPT);
+  return {
+    ok: true,
+    model,
+    baseUrl,
+    size,
+    kind: kind.mime,
+    bytes: buffer.length,
+    elapsedMs: Date.now() - started,
   };
 }

@@ -90,6 +90,7 @@ try {
     '/selfmedia-workbench/action',
     '/selfmedia-workbench/image-generate',
     '/selfmedia-workbench/image-settings',
+    '/selfmedia-workbench/image-test',
     '/selfmedia-workbench/state',
     '/selfmedia-workbench/write',
   ]);
@@ -112,6 +113,11 @@ try {
   const badImageSettings = await request('POST', { baseUrl: 'ftp://example.com', model: 'x' }, 'image-settings');
   assert.equal(badImageSettings.statusCode, 400);
   assert.match(JSON.parse(badImageSettings.body).error, /http/);
+
+  const emptyImageTest = await request('POST', {}, 'image-test');
+  assert.equal(emptyImageTest.statusCode, 200);
+  assert.equal(JSON.parse(emptyImageTest.body).ok, false);
+  assert.match(JSON.parse(emptyImageTest.body).error, /请先填写接口地址/);
 
   const get = await request('GET');
   assert.equal(get.statusCode, 200);

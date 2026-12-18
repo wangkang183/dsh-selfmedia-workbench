@@ -153,3 +153,9 @@ $node = "<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.
 - **历史文案版本**：`update_item` 只要真的改动了 title/titleXhs/body/captionDouyin/tags，就在 `item.revisions` 保存改写前快照（含 savedAt），最多 20 个。新增 `restore_revision` 动作与详情页「历史文案版本」面板（显示最近 5 个、恢复这版）；恢复前也会自动保存当前版本，因此可来回切换。恢复只改文案，不改平台、素材、排期、状态；已发布/归档或发布中的内容不能恢复。旧数据读取时自动补空历史，不改变 `v: 3`。
 - **脉脉显示修复**：此前详情页只拼装小红书/抖音文案区，纯脉脉内容打开会显示「还没有正文」；现在纯脉脉内容会显示脉脉标题和动态正文，和 XHS 同时选中时显示共用短标题和正文的说明。数据统计 `platformPublished` 加入脉脉；stats 工具输出、监控提示与图片生成用途文案不再只写小红书/抖音。
 - **验证**：`test/core.mjs` 新增编辑自动存版本、恢复历史版本、未知版本拒绝、保留当前版本等断言；`test/host.mjs` 与 `test/image.mjs` 仍通过。版本号 `0.9.0`。
+
+## v0.10.0：生图模型「测试连接」
+
+- 生图模型设置弹窗新增「测试连接」按钮：把当前填写的 `baseUrl / model / apiKey / size` 发给新路由 `POST /selfmedia-workbench/image-test`；后端 `testImageConnection` 真实调用一次最小的 `images/generations` 请求（固定英文小图提示词），验证鉴权、地址、模型名、返回格式，然后丢弃图片（不写文件、不加入素材、不改保存设置）。成功返回 `{ok, model, baseUrl, size, kind, bytes, elapsedMs}`；失败返回可读错误（鉴权、404、超时、非图片等）并在弹窗内显示。
+- 安全：API Key 留空时，只有**测试接口地址与已保存地址一致**才复用本地密钥；新接口地址必须重新输入该服务的 Key。保存设置也加了同样的约束，避免换了 `baseUrl` 却沿用旧 Key 把密钥发到新地址。
+- **验证**：`test/image.mjs` 新增同地址复用已保存 Key 测试、未保存候选配置使用输入 Key 测试、测试不落盘、不改设置、换地址不传旧 Key、未配置错误等断言；`test/host.mjs` 更新路由列表并测试空配置调用；`test/core.mjs` 仍通过。版本号 `0.10.0`。

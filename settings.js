@@ -90,8 +90,9 @@ export function getImageSettings() {
 }
 
 /**
- * Save the image model configuration. A blank apiKey keeps the saved key so
- * the user can change the model/base URL without retyping the secret.
+ * Save the image model configuration. A blank apiKey keeps the saved key only
+ * when the base URL is unchanged, so the user can change the model/size without
+ * retyping the secret but a saved key is never sent to a different endpoint.
  */
 export function updateImageSettings(patch = {}) {
   const current = readSettings();
@@ -105,6 +106,11 @@ export function updateImageSettings(patch = {}) {
   }
   if (typeof patch.apiKey === 'string' && patch.apiKey.trim()) next.apiKey = text(patch.apiKey, 600);
   if (patch.clearKey === true) next.apiKey = '';
+  const baseUrlChanged = normalizeBaseUrl(next.baseUrl) !== normalizeBaseUrl(current.image.baseUrl);
+  const enteredNewKey = typeof patch.apiKey === 'string' && Boolean(patch.apiKey.trim());
+  if (baseUrlChanged && next.apiKey && !enteredNewKey) {
+    throw new Error('接口地址变了，请重新输入这个服务的 API Key；已保存的密钥只用于原接口地址。');
+  }
   if (!isHttpUrl(next.baseUrl)) throw new Error('接口地址要以 http:// 或 https:// 开头。');
   if (!next.model) throw new Error('请填写生图模型名（以服务商文档为准）。');
   if (!next.apiKey && patch.clearKey !== true) throw new Error('请填写生图服务的 API Key。');
