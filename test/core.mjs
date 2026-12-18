@@ -138,6 +138,10 @@ try {
   assert.match(begun.result.prompt, /仅自己可见/);
   assert.match(begun.result.prompt, /smw_publish_report/);
   assert.match(begun.result.prompt, /跳转到登录页/);
+  assert.match(begun.result.prompt, /上传图文/);
+  assert.match(begun.result.prompt, /重复追加/);
+  assert.match(begun.result.prompt, /公开可见/);
+  assert.match(begun.result.prompt, /内容形式：图文/);
   assert.ok(begun.result.prompt.includes(cover));
   assert.equal(begun.state.items.find((item) => item.id === id).status, 'publishing');
   expectFail(() => actions.runAction('begin_publish', { id, platform: 'xhs' }), /发布中|不重复/);

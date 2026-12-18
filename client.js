@@ -134,6 +134,10 @@ window.__ModuleLoader__.load({
       publish_account: '发布账号',
       publish_visibility: '可见范围',
       publish_confirm: '生成并送进对话',
+      publish_precheck_title: '发布前检查',
+      publish_precheck_ok: '内容检查通过，可以生成发布单。',
+      publish_precheck_fix: '先修正下面的问题，再生成发布单：',
+      publish_precheck_counts: '标题 {titleLen} 字 · 正文 {bodyLen} 字 · 素材 {materials} 个',
       publish_need_account: '这个平台还没有账号。',
       publish_need_ready: '账号还没有标记为「已登录可用」。请先到账号页确认，再生成发布单。',
       go_accounts: '去账号页',
@@ -1385,6 +1389,17 @@ window.__ModuleLoader__.load({
 .smw-root .smw-image-settings-sheet{max-width:600px}
 .smw-root .smw-image-settings-sheet .smw-field{margin-bottom:12px}
 
+
+/* v0.6.1 · publish preflight */
+.smw-root .smw-pub-precheck{display:flex;flex-direction:column;gap:4px;margin:0 0 12px;padding:10px 12px;border-radius:var(--smw-r-md);background:color-mix(in srgb,var(--smw-green) 8%,var(--smw-hover))}
+.smw-root .smw-pub-precheck[data-ok="false"]{background:color-mix(in srgb,var(--smw-amber) 12%,var(--smw-surface))}
+.smw-root .smw-pub-precheck-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--smw-ink-2)}
+.smw-root .smw-pub-precheck[data-ok="true"] .smw-pub-precheck-head > .smw-icon{color:var(--smw-green)}
+.smw-root .smw-pub-precheck[data-ok="false"] .smw-pub-precheck-head > .smw-icon{color:var(--smw-amber)}
+.smw-root .smw-pub-precheck-title{font-size:12.5px;font-weight:500;color:var(--smw-ink)}
+.smw-root .smw-pub-issues{margin:2px 0 0;padding-left:16px;font-size:12px;line-height:18px;color:var(--smw-ink-2)}
+.smw-root .smw-pub-issues li{margin:1px 0}
+
 @media (prefers-reduced-motion: reduce){
   .smw-root *,.smw-root *::before,.smw-root *::after{animation-duration:.001ms !important;transition-duration:.001ms !important;scroll-behavior:auto !important}
 }
@@ -2455,6 +2470,30 @@ window.__ModuleLoader__.load({
       });
       const [submitting, setSubmitting] = useState(false);
       const [error, setError] = useState('');
+      const checkTitle = platform === 'xhs' ? (item.titleXhs || item.title || '') : (item.title || '');
+      const checkBody = platform === 'xhs' ? (item.body || '') : (item.captionDouyin || item.body || '');
+      const checkTitleLen = charLength(checkTitle);
+      const checkBodyLen = charLength(checkBody);
+      const precheck = [];
+      if (platform === 'xhs') {
+        if (!checkTitle.trim()) precheck.push('缺少小红书标题');
+        else if (checkTitleLen > 20) precheck.push(`小红书标题 ${checkTitleLen}/20 字，超过 20 字`);
+        if (!checkBody.trim()) precheck.push('小红书正文为空');
+        else if (checkBodyLen > 1000) precheck.push(`小红书正文 ${checkBodyLen}/1000 字，超过 1000 字`);
+      } else {
+        if (!checkBody.trim()) precheck.push('抖音文案为空');
+        else if (checkBodyLen > 1000) precheck.push(`抖音文案 ${checkBodyLen}/1000 字，超过 1000 字`);
+      }
+      if (!item.materials.length) {
+        precheck.push('还没有素材，至少需要一张图片或一个视频');
+      } else {
+        for (const material of item.materials) {
+          if (/^https?:\/\//i.test(material.path)) continue;
+          if (!/^[A-Za-z]:[\\/]/.test(material.path) && !String(material.path).startsWith('/')) {
+            precheck.push(`素材不是绝对路径：${material.path}`);
+          }
+        }
+      }
 
       useEffect(() => {
         const onKeyDown = (event) => {
@@ -2473,6 +2512,7 @@ window.__ModuleLoader__.load({
       async function submit() {
         if (submitting) return;
         setError('');
+        if (precheck.length) { setError(precheck.join('；')); return; }
         if (!selected) { setError(T.publish_need_account); return; }
         if (selected.status !== 'ready') { setError(T.publish_need_ready); return; }
         setSubmitting(true);
@@ -2493,6 +2533,20 @@ window.__ModuleLoader__.load({
           h('div', { className: 'smw-item-meta', style: { marginTop: 0, marginBottom: 11 } },
             (item.platforms || []).map((row) => h(PlatformPill, { key: row, platform: row })),
             h('span', { className: 'smw-meta' }, `${item.materials.length} 个素材`)),
+          h('div', { className: 'smw-pub-precheck', 'data-ok': precheck.length ? 'false' : 'true' },
+            h('div', { className: 'smw-pub-precheck-head' },
+              h(Icon, { name: precheck.length ? 'warn' : 'check', size: 14 }),
+              h('span', { className: 'smw-pub-precheck-title' }, T.publish_precheck_title),
+              h('span', { className: 'smw-spacer' }),
+              h('span', { className: 'smw-hint' }, T.publish_precheck_counts
+                .replace('{titleLen}', String(checkTitleLen))
+                .replace('{bodyLen}', String(checkBodyLen))
+                .replace('{materials}', String(item.materials.length)))),
+            precheck.length
+              ? h('div', null,
+                h('div', { className: 'smw-hint' }, T.publish_precheck_fix),
+                h('ul', { className: 'smw-pub-issues' }, precheck.map((issue, index) => h('li', { key: index }, issue))))
+              : h('div', { className: 'smw-hint' }, T.publish_precheck_ok)),
           error ? h('div', { className: 'smw-form-error' }, error) : null,
           h('div', { className: 'smw-field' },
             h('label', { className: 'smw-label', htmlFor: 'smw-publish-account' }, T.publish_account),
@@ -2532,7 +2586,7 @@ window.__ModuleLoader__.load({
             h('button', {
               type: 'button',
               className: 'smw-btn is-primary',
-              disabled: submitting || !selected || selected.status !== 'ready',
+              disabled: submitting || !selected || selected.status !== 'ready' || precheck.length > 0,
               onClick: submit,
             }, submitting ? '正在生成…' : T.publish_confirm))));
     }
