@@ -1,9 +1,9 @@
 {
   "name": "@local/selfmedia-workbench",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
   "type": "module",
-  "description": "个人自媒体工作台：小红书/抖音/脉脉 AI 写文案、内容编辑、排期、发布状态与数据监控，通过 DSH 内置 computer use 执行发帖；可填写 OpenAI 兼容的生图模型并测试连接，生成封面和配图；详情页可一键调用 text-polish / aitoearn 创作技能（需授权，不代发布）；改写前自动保留历史文案版本，可一键恢复。",
+  "description": "个人自媒体工作台：小红书/抖音/脉脉 AI 写文案、内容编辑、排期、发布状态与数据监控，通过 DSH 内置 computer use 执行发帖；生图模型默认适配火山方舟 Seedream（Model ID/Endpoint、尺寸档位、水印），也可用其它 OpenAI 兼容服务，并支持测试连接；详情页可一键调用 text-polish / aitoearn 创作技能（需授权，不代发布）；改写前自动保留历史文案版本，可一键恢复。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

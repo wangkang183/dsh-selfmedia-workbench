@@ -159,3 +159,11 @@ $node = "<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.
 - 生图模型设置弹窗新增「测试连接」按钮：把当前填写的 `baseUrl / model / apiKey / size` 发给新路由 `POST /selfmedia-workbench/image-test`；后端 `testImageConnection` 真实调用一次最小的 `images/generations` 请求（固定英文小图提示词），验证鉴权、地址、模型名、返回格式，然后丢弃图片（不写文件、不加入素材、不改保存设置）。成功返回 `{ok, model, baseUrl, size, kind, bytes, elapsedMs}`；失败返回可读错误（鉴权、404、超时、非图片等）并在弹窗内显示。
 - 安全：API Key 留空时，只有**测试接口地址与已保存地址一致**才复用本地密钥；新接口地址必须重新输入该服务的 Key。保存设置也加了同样的约束，避免换了 `baseUrl` 却沿用旧 Key 把密钥发到新地址。
 - **验证**：`test/image.mjs` 新增同地址复用已保存 Key 测试、未保存候选配置使用输入 Key 测试、测试不落盘、不改设置、换地址不传旧 Key、未配置错误等断言；`test/host.mjs` 更新路由列表并测试空配置调用；`test/core.mjs` 仍通过。版本号 `0.10.0`。
+
+## v0.11.0：按火山方舟文档调整生图模型配置
+
+- 依据[火山方舟图片生成 API](https://docs.volcengine.com/docs/ark/image-generation-api?lang=zh)（2026-12-15 更新）调整：`POST https://ark.cn-beijing.volces.com/api/v3/images/generations`，Bearer 方舟 API Key，模型可填 Model ID 或自定义 Endpoint ID（`ep-...`）；`size` 支持分辨率档位和宽x高；`watermark` 默认 true；`response_format` 默认 url（24 小时后失效，工作台会立即下载）。
+- 设置弹窗新增服务类型选择：**火山方舟（Seedream）** 默认预设 / **其他 OpenAI 兼容**。方舟模式提供文档 Base URL、Model ID/Endpoint 输入提示与模型示例、API Key 获取链接、尺寸档位（1K/1.5K/2K/4K 及 3 个像素尺寸）、水印开关（默认关闭，显式发送 `watermark:false`）、旧错误地址提示与「填入方舟默认地址」按钮；若当前模型恰好是 `seedream` 会提示它不是有效 Model ID。其他兼容模式保持原来的三个像素尺寸与通用请求，不发方舟专属字段。
+- `settings.js` 的 `IMAGE` 配置新增 `provider`（`volcengine` / `openai`）与 `watermark`；旧设置没有 `provider` 时，按 Base URL 域名推断（volcengine 域名→方舟，其余→通用）。旧数据 `watermark` 默认 false。方舟尺寸校验：档位或满足文档宽/高比 [1/16,16]、像素范围 [1280x720,4096x4096] 的 WxH。
+- `imagegen.js`：方舟模式请求带 `response_format:'url'` 与 `watermark`；首次下载 Ark 返回的临时 URL 后写入本地 generated；新增顶层 `error` / 单图 `error` 的解析；不发送方舟 5.x 不支持的组图参数。测试连接也走相同的 provider/size/watermark 解析。
+- **验证**：`test/image.mjs` 新增默认 provider、OpenAI 通用模式不带方舟字段、方舟请求头/路径/尺寸/水印/response_format、方舟测试连接、1.5K 档位、尺寸校验、旧无 provider 配置推断等断言；`test/host.mjs`、`test/core.mjs` 通过；ESLint 通过。版本号 `0.11.0`。

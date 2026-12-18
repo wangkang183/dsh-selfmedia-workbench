@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -22,7 +22,7 @@ const server = createServer((req, res) => {
     try { body = JSON.parse(raw || '{}'); } catch (err) { body = {}; }
     lastRequest = { url: req.url, method: req.method, auth: req.headers.authorization, body };
     res.setHeader('content-type', 'application/json; charset=utf-8');
-    if (req.url !== '/v1/images/generations') {
+    if (!req.url.endsWith('/images/generations')) {
       res.statusCode = 404;
       res.end(JSON.stringify({ error: { message: 'not found' } }));
       return;
@@ -48,6 +48,7 @@ try {
   const initial = settings.publicImageSettings();
   assert.equal(initial.ready, false);
   assert.equal(initial.hasKey, false);
+  assert.equal(initial.provider, 'volcengine', 'new settings default to the Volcengine Ark preset');
   await assert.rejects(() => imagegen.generateImage({ prompt: 'test' }), /还没有配置生图模型/);
 
   // Invalid settings are rejected.
@@ -56,12 +57,14 @@ try {
   assert.throws(() => settings.updateImageSettings({ baseUrl: `http://127.0.0.1:${port}/v1`, model: 'img' }), /API Key/);
 
   const saved = settings.updateImageSettings({
+    provider: 'openai',
     baseUrl: `http://127.0.0.1:${port}/v1/images/generations`,
     model: 'test-image-model',
     apiKey: SECRET,
     size: '1024x1024',
   });
   assert.equal(saved.ready, true);
+  assert.equal(saved.provider, 'openai');
   assert.equal(saved.hasKey, true);
   assert.equal(saved.keyHint, '3456');
   assert.equal(saved.baseUrl, `http://127.0.0.1:${port}/v1`);
@@ -88,6 +91,8 @@ try {
   assert.ok(tested.elapsedMs >= 0);
   assert.equal(lastRequest.auth, `Bearer ${SECRET}`, 'same-base test can reuse the saved key');
   assert.match(lastRequest.body.prompt, /light-gray square/i);
+  assert.equal('watermark' in lastRequest.body, false, 'generic OpenAI-compatible mode does not send Ark-only fields');
+  assert.equal('response_format' in lastRequest.body, false);
   assert.equal(existsSync(imagegen.GENERATED_DIR), false, 'connectivity test does not save the test image');
 
   const candidateTest = await imagegen.testImageConnection({
@@ -135,6 +140,61 @@ try {
   assert.equal(cleared.ready, false);
   assert.equal(cleared.hasKey, false);
   await assert.rejects(() => imagegen.testImageConnection({ baseUrl: '', model: '', apiKey: '' }), /请先填写接口地址/);
+
+  // Volcengine Ark preset: documented sizes, explicit watermark and response_format.
+  assert.throws(() => settings.updateImageSettings({
+    provider: 'volcengine',
+    baseUrl: `http://127.0.0.1:${port}/api/v3`,
+    model: 'doubao-seedream-4-0-250828',
+    apiKey: SECRET,
+    size: '512x512',
+  }), /方舟图片尺寸/);
+  const arkSaved = settings.updateImageSettings({
+    provider: 'volcengine',
+    baseUrl: `http://127.0.0.1:${port}/api/v3`,
+    model: 'doubao-seedream-4-0-250828',
+    apiKey: SECRET,
+    size: '2K',
+    watermark: true,
+  });
+  assert.equal(arkSaved.provider, 'volcengine');
+  assert.equal(arkSaved.size, '2K');
+  assert.equal(arkSaved.watermark, true);
+  const arkResult = await imagegen.generateImage({ prompt: '火山方舟生图测试' });
+  assert.equal(lastRequest.url, '/api/v3/images/generations');
+  assert.equal(lastRequest.body.model, 'doubao-seedream-4-0-250828');
+  assert.equal(lastRequest.body.size, '2K');
+  assert.equal(lastRequest.body.watermark, true);
+  assert.equal(lastRequest.body.response_format, 'url');
+  assert.equal(lastRequest.body.sequential_image_generation, undefined, 'do not send group-image fields unsupported by Seedream 5.x');
+  assert.ok(existsSync(arkResult.path));
+  assert.equal(arkResult.provider, 'volcengine');
+  settings.updateImageSettings({ watermark: false });
+  const arkPlainTest = await imagegen.testImageConnection({});
+  assert.equal(arkPlainTest.provider, 'volcengine');
+  assert.equal(lastRequest.body.watermark, false);
+  assert.equal(lastRequest.body.size, '2K');
+  const arkCandidate = await imagegen.testImageConnection({
+    provider: 'volcengine',
+    baseUrl: `http://127.0.0.1:${port}/api/v3`,
+    model: 'candidate-endpoint',
+    apiKey: 'sk-candidate-ark-123456',
+    size: '1.5K',
+    watermark: true,
+  });
+  assert.equal(arkCandidate.ok, true);
+  assert.equal(arkCandidate.size, '1.5K');
+  assert.equal(lastRequest.auth, 'Bearer sk-candidate-ark-123456');
+  assert.equal(lastRequest.body.size, '1.5K');
+  assert.equal(lastRequest.body.watermark, true);
+
+  // Old settings without a provider field are inferred from the Base URL.
+  writeFileSync(settings.SETTINGS_FILE, JSON.stringify({
+    image: { baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', model: 'legacy-model', apiKey: 'legacy-key', size: '2K' },
+  }), 'utf8');
+  const legacy = settings.publicImageSettings();
+  assert.equal(legacy.provider, 'volcengine');
+  assert.equal(legacy.watermark, false);
 
   console.log('selfmedia-workbench image tests passed');
 } finally {
