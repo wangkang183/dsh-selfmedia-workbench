@@ -145,6 +145,14 @@ window.__ModuleLoader__.load({
       accounts_check_hint: '用 computer use 只读打开创作者中心，确认账号是否还处于登录状态；不会替你登录或输入验证码。',
       login_check_sent: '登录检查任务已送进当前对话，等待 computer use 核对后会更新账号状态。',
       login_check_nochat: '当前没有可用的对话输入框；请到对话里说「检查自媒体工作台的账号登录状态」。',
+      skill_title: '创作技能',
+      skill_hint: '让当前对话里的智能体加载专业 Skill 帮你改稿或找推广素材；技能只辅助创作，不会自动发布。',
+      skill_polish_label: '去 AI 味润色',
+      skill_polish_hint: '调用 text-polish：去掉套话和机器味，保留事实和观点，按平台语气改写。',
+      skill_aitoearn_label: 'AiToEarn 扩写 / 出图',
+      skill_aitoearn_hint: '调用 aitoearn：标题角度、扩写、图片/视频素材。需要 DSH 已连接并授权 AiToEarn MCP；未连接时会提示如何授权；消耗积分前会先问你，不会代你发布。',
+      skill_sent: '创作技能任务已送进当前对话；等它完成后回到详情查看改动。',
+      skill_nochat: '当前没有可用的对话输入框；请到对话里说「对这条内容用 text-polish 润色」。',
       publish_need_account: '这个平台还没有账号。',
       publish_need_ready: '账号还没有标记为「已登录可用」。请先到账号页确认，再生成发布单。',
       go_accounts: '去账号页',
@@ -1957,6 +1965,22 @@ window.__ModuleLoader__.load({
           ? h('div', { className: 'smw-tag-row' }, item.tags.map((tag) => h('span', { key: tag, className: 'smw-tag' }, `#${tag}`)))
           : null);
 
+      const skillsCard = canEdit
+        ? h('section', { className: 'smw-panel' },
+          h('header', { className: 'smw-panel-head' },
+            h('h3', { className: 'smw-panel-title' }, T.skill_title),
+            h('span', { className: 'smw-spacer' }),
+            h('span', { className: 'smw-panel-count' }, 'Skill')),
+          h('div', { className: 'smw-hint', style: { marginBottom: 10 } }, T.skill_hint),
+          h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(230px,1fr))', gap: 10 } },
+            h('div', { className: 'smw-note-card', style: { display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' } },
+              h('button', { type: 'button', className: 'smw-btn is-primary is-sm', disabled: busy, onClick: () => props.onSkill('text-polish') }, h(Icon, { name: 'edit', size: 13 }), T.skill_polish_label),
+              h('span', { className: 'smw-hint' }, T.skill_polish_hint)),
+            h('div', { className: 'smw-note-card', style: { display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' } },
+              h('button', { type: 'button', className: 'smw-btn is-sm', disabled: busy, onClick: () => props.onSkill('aitoearn') }, h(Icon, { name: 'image', size: 13 }), T.skill_aitoearn_label),
+              h('span', { className: 'smw-hint' }, T.skill_aitoearn_hint))))
+        : null;
+
       const materialsCard = h('section', { className: 'smw-panel' },
         h('header', { className: 'smw-panel-head' },
           h('h3', { className: 'smw-panel-title' }, T.detail_materials),
@@ -2036,7 +2060,7 @@ window.__ModuleLoader__.load({
           partial ? h('div', { className: 'smw-note-card is-warn', style: { marginTop: 12 } }, h(Icon, { name: 'warn', size: 15 }), h('span', null, T.detail_partial)) : null,
           localError ? h('div', { className: 'smw-form-error', style: { marginTop: 12 } }, localError) : null),
         h('div', { className: 'smw-detail-layout' },
-          h('div', { className: 'smw-detail-main' }, copyCard, materialsCard, notesCard),
+          h('div', { className: 'smw-detail-main' }, copyCard, skillsCard, materialsCard, notesCard),
           h('aside', { className: 'smw-detail-side' }, targetsCard)),
         h('div', { className: 'smw-pagefoot' }, `内容 id ${item.id} · 创建于 ${fmtDateTime(item.createdAt)} · 最近更新 ${relativeTime(item.updatedAt)}`));
     }
@@ -3027,6 +3051,26 @@ window.__ModuleLoader__.load({
         }
       }
 
+      async function runSkill(itemId, skill) {
+        setBusy('skill');
+        try {
+          const data = await apiAction('skill_prompt', { id: itemId, skill });
+          applyPayload(data);
+          const dispatched = await sendPromptToChat(data.result.prompt);
+          showToast(
+            dispatched.sent
+              ? T.skill_sent
+              : dispatched.copied
+                ? '创作技能任务已复制到剪贴板，请粘贴到当前对话执行。'
+                : T.skill_nochat,
+            dispatched.sent ? 'ok' : 'warn');
+        } catch (err) {
+          showToast(String((err && err.message) || err), 'error');
+        } finally {
+          setBusy('');
+        }
+      }
+
       function handleTab(next) {
         resetSubpage();
         setTab(next);
@@ -3112,6 +3156,7 @@ window.__ModuleLoader__.load({
             onPublish: (platform) => openPublishDialog(selected.id, platform),
             onResend: (platform) => resendPrompt(selected.id, platform),
             onRelease: (platform) => releasePublish(selected.id, platform),
+            onSkill: (skill) => runSkill(selected.id, skill),
             onToast: (message) => showToast(message),
           })
           : h('div', { className: 'smw-card' }, h(Empty, {

@@ -206,6 +206,18 @@ try {
   assert.match(loginPrompt, /smw_account_update/);
   assert.match(loginPrompt, /小红书/);
   assert.match(loginPrompt, /不要输入或询问密码/);
+  const polishPrompt = actions.runAction('skill_prompt', { id: second, skill: 'text-polish' }).result.prompt;
+  assert.match(polishPrompt, /text-polish/);
+  assert.match(polishPrompt, /smw_update/);
+  assert.match(polishPrompt, /不编造经历或数据/);
+  assert.match(polishPrompt, /不要发布/);
+  const aitoPrompt = actions.runAction('skill_prompt', { id: second, skill: 'aitoearn' }).result.prompt;
+  assert.match(aitoPrompt, /aitoearn/);
+  assert.match(aitoPrompt, /OAuth/);
+  assert.match(aitoPrompt, /积分/);
+  assert.match(aitoPrompt, /不要把这条内容在 aitoearn 里发布/);
+  expectFail(() => actions.runAction('skill_prompt', { id: second, skill: 'unknown-skill' }), /不支持的创作技能/);
+  expectFail(() => actions.runAction('skill_prompt', { id, skill: 'text-polish' }), /只读/);
 
   // Writing prompt uses notes and never changes content -----------------------
   const wp = actions.runAction('writing_prompt', { id: second });

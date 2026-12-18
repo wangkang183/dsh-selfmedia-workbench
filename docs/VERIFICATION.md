@@ -139,3 +139,11 @@ $node = "<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.
 - **接入脉脉（`maimai`）**：`PLATFORMS`/`PLATFORM_IDS` 增加脉脉；账号台账、内容平台选择、发布弹窗、看板/发布/数据页都自动支持。脉脉规则：标题 20 字、正文 1000 字、素材可选、可见范围只有 `public`（没有仅自己可见）；发布单去社区首页 `https://maimai.cn/community/home/recommended` 顶部发动态编辑框填写标题/正文，发布设置里按实际内容选择「含AI辅助创作」，不随意切换身份/水印；发布后要在推荐流/作者动态里核实。脉脉素材可纯文字；没有素材时预检不报素材问题。
 - **实际发布**：2026-12-18 在脉脉网页端成功发布公开纯文字动态《用 AI 做内容，你最想先省哪一步？》，账号 `acc_mxscc4gx_us4z9`，run `run_mxsccxn3_iqi3d`；选择「含AI辅助创作」声明，用户事先确认过内容与公开可见范围。发布页出现「发布成功」，随后推荐流顶部出现作者 kathic 的新动态，标题/正文与工作台一致，并可见「删除」入口（仅作者可见）。未取得可复制的动态链接或 ID，未回写 postUrl/postId。记录见 [evidence/maimai-publish-2026-12-18.md](../evidence/maimai-publish-2026-12-18.md)。
 - **验证**：语法检查、T key/CSS 类核对、`test/core.mjs`（新增脉脉纯文字动态、公开可见限制、20/1000 字与声明提示、解除卡住、登录检查 prompt 断言）、`test/host.mjs`、`test/image.mjs`。版本号 `0.7.0`。
+
+## v0.8.0：创作 Skill 接入
+
+- **接入 `text-polish`**：内容详情页新增「创作技能」卡片（仅可编辑的草稿/待发布内容显示）。「去 AI 味润色」会通过 `skill_prompt` 动作生成任务送进当前对话：智能体先加载 `text-polish`，再 `smw_get` → 按目标平台润色 → `smw_update` 只改文案字段，不发布、不改平台/素材/排期。
+- **接入 `aitoearn`**：同卡片提供「AiToEarn 扩写 / 出图」，要求智能体先加载 `aitoearn`，检查当前会话实际可用的 AiToEarn MCP 工具与授权；若未连接则告知如何 OAuth 并停止，不虚构调用。已授权时仅做标题/文案/封面/图片/视频等创作辅助；消耗积分或额外授权的调用先确认；**明确禁止**它在 AiToEarn 里发布、定时、删除或改绑账号，发布仍只走 workbench 的 computer use。
+- **现状**：本会话确实加载了 `text-polish`（技能目录与本地 SKILL.md 均验证可读），`aitoearn` skill 已安装于 DSH 插件目录，但 `cordis_inspect` Tool.listTools 的当前工具列表中没有 `mcp__aitoearn__*`/AiToEarn 工具（全文检索无匹配），说明当前还缺少 MCP 连接/OAuth 授权；界面会明示这一点，按钮发送任务后由智能体引导授权，本次未替用户完成 OAuth，也未消耗积分生成素材。
+- **未接入**：`wechat-article-creator-skill` / `pm-essay-style` 面向公众号长文，`huashu-design` 偏 HTML/设计交付；当前主界面只保留更贴合小红书/抖音/脉脉的 `text-polish` 与 `aitoearn`，其余仍可在对话中单独调用。
+- **验证**：`node --check`、T key/CSS 类核对、`test/core.mjs` 新增 `skill_prompt` 两个技能的 prompt 断言（包含 OAuth/积分/不发布边界，以及已发布只读拒绝），`test/host.mjs`、`test/image.mjs`。版本号 `0.8.0`。

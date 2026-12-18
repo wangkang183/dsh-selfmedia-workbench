@@ -592,6 +592,41 @@ function writingPrompt(state, payload) {
 
 /* --------------------------------------------------------------- operations */
 
+function skillPrompt(state, payload) {
+  const item = itemOrThrow(state, payload.id || payload.itemId);
+  const skill = String(payload.skill || '').trim();
+  if (!['text-polish', 'aitoearn'].includes(skill)) {
+    fail('不支持的创作技能；目前可选 text-polish（去 AI 味润色）或 aitoearn（扩写与素材）。');
+  }
+  if (item.status === 'published' || item.status === 'archived') {
+    fail('已发布/已归档内容是只读的，不能直接用创作技能改写；请新建或恢复为草稿后再用。');
+  }
+  const platforms = (item.platforms || []).map((id) => PLATFORMS[id].name).join('、') || '当前选中的平台';
+  if (skill === 'text-polish') {
+    return {
+      skill,
+      prompt: [
+        '【自媒体工作台 · 创作技能 · text-polish】',
+        `请先加载 text-polish 技能，再调用 smw_get 读取内容 id=${item.id} 的最新信息。`,
+        `目标平台：${platforms}。`,
+        '请在不改变事实、数字和观点的前提下，对这篇内容做「去 AI 味」润色，按平台调整语气：小红书标题和正文自然、像真人分享；抖音文案短句、开头有钩子；脉脉动态更像职场社区的分享，克制、有观点。保留原文实质，不编造经历或数据，缺什么就用 [待补] 标注。',
+        '只更新 title、titleXhs、body、captionDouyin、tags（只有确实需要时才动标签）；不要修改平台、素材、排期、备注、状态，也不要发布。写完调用 smw_update 保存，并用几句话说明你改了什么、哪里仍需我自己补。',
+      ].join('\n'),
+    };
+  }
+  return {
+    skill,
+    prompt: [
+      '【自媒体工作台 · 创作技能 · aitoearn】',
+      `请先加载 aitoearn 技能，再调用 smw_get 读取内容 id=${item.id} 的最新信息。目标平台：${platforms}。`,
+      '这次只做创作辅助和推广素材，不做任何平台发布：先检查当前会话实际可用的 aitoearn MCP 工具及授权状态；没有 connected/授权时，告诉我怎么完成 OAuth 或连接，然后停止，不要编造工具调用或渠道账号。',
+      '如果已授权：围绕这条内容生成更好的推广素材——可给出 2-3 个标题角度、扩写或改写更适合目标平台的文案、生成封面/配图或短视频等（按 aitoearn 里合适的子技能走）。任何会消耗积分、付费或需要额外授权/登录的操作，先告诉我会用哪个站点、大概做什么、会消耗多少积分，等我确认后再执行；只读或明确免费的步骤可先做。',
+      '把适合的文案用 smw_update 只写回 title、titleXhs、body、captionDouyin、tags，不要改平台、素材以外的字段；素材如果返回了可访问的 http(s) URL 或下载到本机的绝对路径，可以加入 materials，看不到真实返回值就不要编造。不要改动内容的发布状态、排期、备注。',
+      '绝对不要把这条内容在 aitoearn 里发布、定时、删除、改绑频道或授权新账号——发布只能回到自媒体工作台的 computer use 流程。没有实际生成/授权的部分如实说，不要把计划说成已完成。完成后用几句话总结拿到的文案/素材、使用了哪些工具、是否消耗积分，以及下一步建议。',
+    ].join('\n'),
+  };
+}
+
 function cancelPublish(state, payload, meta) {
   const item = itemOrThrow(state, payload.id || payload.itemId);
   const platform = platformOrThrow(payload.platform);
@@ -754,6 +789,7 @@ export const ACTIONS = {
   writing_prompt: writingPrompt,
   monitor_report: monitorReport,
   monitor_prompt: monitorPrompt,
+  skill_prompt: skillPrompt,
   cancel_publish: cancelPublish,
   login_check_prompt: loginCheckPrompt,
 };
