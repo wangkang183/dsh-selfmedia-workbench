@@ -241,7 +241,7 @@ const ITEM_FIELDS = {
   body: { type: 'string', description: '主正文/文案，小红书正文也用它。' },
   captionDouyin: { type: 'string', description: '抖音专用文案；不填使用 body。' },
   tags: { type: 'array', items: { type: 'string' }, description: '话题标签，不带 #，例如 ["热红酒","居家教程"]。' },
-  platforms: { type: 'array', items: { type: 'string', enum: PLATFORM_IDS }, description: '目标平台，至少一个；只允许 xhs、douyin。' },
+  platforms: { type: 'array', items: { type: 'string', enum: PLATFORM_IDS }, description: '目标平台，至少一个；只允许 xhs、douyin、maimai。' },
   format: { type: 'string', enum: ['note', 'video'], description: 'note=图文，video=视频。' },
   dueDate: { type: 'string', description: '个人截止日期 YYYY-MM-DD；空字符串清除。' },
   scheduledAt: { type: 'string', description: '计划发布时间（ISO 或 YYYY-MM-DDTHH:mm，本地时间）；只用于排期提示，不会自动发送。' },
@@ -303,7 +303,7 @@ export function createTools() {
     },
     {
       name: 'smw_create',
-      description: '新建一条自媒体内容，初始状态为「草稿」。仅支持小红书和抖音；创建后用 smw_update 补正文/素材，再在内容页点「标记待发布」。',
+      description: '新建一条自媒体内容，初始状态为「草稿」。支持小红书、抖音和脉脉；创建后用 smw_update 补正文/素材，再在内容页点「标记待发布」。',
       parameters: parameters({ ...ITEM_FIELDS, actor: actorProp() }, ['title']),
       output: textOutput(),
       execute: async (args, exec) => {
@@ -348,10 +348,10 @@ export function createTools() {
     },
     {
       name: 'smw_begin_publish',
-      description: '给一篇「待发布」内容生成某个平台的 computer use 发布单并入队。只支持 xhs/douyin。会校验标题/文案长度、素材文件存在、账号已标记「已登录可用」。返回完整发布单：智能体必须用 cua_run_code 按发布单操作浏览器，完成后调用 smw_publish_report。',
+      description: '给一篇「待发布」内容生成某个平台的 computer use 发布单并入队。支持 xhs/douyin/maimai。会校验标题/文案长度、素材文件存在（脉脉可纯文字）、账号已标记「已登录可用」。返回完整发布单：智能体必须用 cua_run_code 按发布单操作浏览器，完成后调用 smw_publish_report。',
       parameters: parameters({
         id: { type: 'string', description: '内容 id。' },
-        platform: { type: 'string', enum: PLATFORM_IDS, description: 'xhs 或 douyin。' },
+        platform: { type: 'string', enum: PLATFORM_IDS, description: 'xhs、douyin 或 maimai。' },
         accountId: { type: 'string', description: '可选：账号 id；不填用目标默认账号。' },
         visibility: { type: 'string', enum: ['private', 'friends', 'public'], description: '可见范围；默认 private（仅自己可见）。xhs 不支持 friends。' },
         actor: actorProp(),
@@ -397,9 +397,9 @@ export function createTools() {
     },
     {
       name: 'smw_account_add',
-      description: '添加一个自媒体账号台账（xhs 或 douyin）。不保存密码、Cookie 或令牌；登录状态由你手工确认。',
+      description: '添加一个自媒体账号台账（xhs / douyin / maimai）。不保存密码、Cookie 或令牌；登录状态由你手工确认。',
       parameters: parameters({
-        platform: { type: 'string', enum: PLATFORM_IDS, description: 'xhs 或 douyin。' },
+        platform: { type: 'string', enum: PLATFORM_IDS, description: 'xhs、douyin 或 maimai。' },
         name: { type: 'string', description: '账号显示名，例如「小红书·个人号」。' },
         handle: { type: 'string', description: '昵称/主页显示名。' },
         status: { type: 'string', enum: ['pending', 'ready', 'expired'], description: '登录状态，默认 pending。' },
@@ -420,7 +420,7 @@ export function createTools() {
       description: '回写 computer use 在平台页面实际看到的发布状态和数据：只用于已经发布成功的目标。state 可写 reviewing（审核中）、live（公开已发布）、private（私密已发布）、rejected（未通过）、removed（已删除/下架）、unknown；metrics 只填页面实际显示的数字，看不到的字段不要传，不要估算。每次更新会保存一份数据快照（最多 30 条），用于计算较上次的变化。',
       parameters: parameters({
         id: { type: 'string', description: '内容 id。' },
-        platform: { type: 'string', enum: PLATFORM_IDS, description: 'xhs 或 douyin。' },
+        platform: { type: 'string', enum: PLATFORM_IDS, description: 'xhs、douyin 或 maimai。' },
         state: { type: 'string', enum: ['unknown', 'reviewing', 'live', 'private', 'rejected', 'removed'], description: '平台页面当前显示的状态。' },
         note: { type: 'string', description: '平台页面的状态说明或可见范围，例如「仅自己可见 · 审核中」。' },
         metrics: {

@@ -43,7 +43,7 @@ function fail(message) {
 
 function platformOrThrow(value) {
   const platform = resolvePlatformId(value);
-  if (!platform) fail(`不支持的平台「${String(value || '')}」，本期只支持小红书（xhs）和抖音（douyin）。`);
+  if (!platform) fail(`不支持的平台「${String(value || '')}」，目前支持小红书（xhs）、抖音（douyin）和脉脉（maimai）。`);
   return platform;
 }
 
@@ -222,7 +222,7 @@ function charLength(value) {
 }
 
 function titleFor(item, platform) {
-  return platform === 'xhs' ? (item.titleXhs || item.title) : '';
+  return platform === 'douyin' ? '' : (item.titleXhs || item.title);
 }
 
 function bodyFor(item, platform) {
@@ -232,7 +232,7 @@ function bodyFor(item, platform) {
 function validatePublishInput(item, platform) {
   if (!item.platforms.includes(platform)) fail(`这篇内容没有选择平台「${PLATFORMS[platform].name}」。`);
   if (!item.body.trim()) fail('正文/文案为空，无法发布。');
-  if (!item.materials.length) fail('还没有素材。先在内容里添加至少一张图片或一个视频的绝对路径。');
+  if (!item.materials.length && platform !== 'maimai') fail('还没有素材。先在内容里添加至少一张图片或一个视频的绝对路径。');
   for (const material of item.materials) {
     if (/^https?:\/\//i.test(material.path)) continue;
     if (!/^[A-Za-z]:[\\/]/.test(material.path) && !material.path.startsWith('/')) {
@@ -240,16 +240,17 @@ function validatePublishInput(item, platform) {
     }
     if (!existsSync(material.path)) fail(`素材文件不存在：${material.path}`);
   }
-  if (platform === 'xhs') {
-    const title = item.titleXhs || item.title;
-    if (!title.trim()) fail('小红书标题为空。');
-    if (charLength(title) > 20) fail('小红书标题超过 20 字，请先把「小红书标题」改短。');
-    if (charLength(item.body) > 1000) fail('小红书正文超过 1000 字，请精简后再发。');
+  if (platform !== 'douyin') {
+    const title = titleFor(item, platform);
+    if (!title.trim()) fail(`${PLATFORMS[platform].name}标题为空。`);
+    if (charLength(title) > PLATFORMS[platform].titleLimit) {
+      fail(`${PLATFORMS[platform].name}标题超过 ${PLATFORMS[platform].titleLimit} 字，请先把标题改短。`);
+    }
   }
-  if (platform === 'douyin') {
-    const caption = item.captionDouyin || item.body;
-    if (!caption.trim()) fail('抖音文案为空。');
-    if (charLength(caption) > 1000) fail('抖音文案超过 1000 字，请精简后再发。');
+  const publishBody = bodyFor(item, platform);
+  if (!publishBody.trim()) fail(`${PLATFORMS[platform].name}${platform === 'douyin' ? '文案' : '正文'}为空。`);
+  if (charLength(publishBody) > PLATFORMS[platform].bodyLimit) {
+    fail(`${PLATFORMS[platform].name}${platform === 'douyin' ? '文案' : '正文'}超过 ${PLATFORMS[platform].bodyLimit} 字，请精简后再发。`);
   }
 }
 
@@ -269,6 +270,9 @@ function buildPublishPrompt({ item, platform, account, target, run, actor }) {
   const xhsHint = isVideo
     ? `平台页面提示（小红书）：这篇是视频内容，在上传页选「上传视频」并上传，等转码、预览和封面出现。标题填「小红书标题」；正文粘贴后检查可读性和话题。页面默认的可见范围通常是「公开可见」，必须主动点开改成目标范围「${VISIBILITY_LABEL[run.visibility]}」，并在发布前确认页面显示的就是这个范围。若页面跳转到登录页或短信验证码页，直接记录 blocked 并停止，不要尝试登录、输入验证码或绕过。`
     : `平台页面提示（小红书）：发布页默认可能在「上传视频」；发图文要先切换到「上传图文」，再点「上传图片」，通过文件对话框选择素材，等到缩略图/图片预览出现再继续。标题填「小红书标题」；正文粘贴后检查可读性和话题。页面默认的可见范围通常是「公开可见」，必须主动点开可见范围改成目标范围「${VISIBILITY_LABEL[run.visibility]}」，并在发布前确认页面显示的就是这个范围。若页面跳转到登录页或短信验证码页，直接记录 blocked 并停止，不要尝试登录、输入验证码或绕过。`;
+  const maimaiHint = isVideo
+    ? `平台页面提示（脉脉）：打开社区首页后，在顶部发动态编辑框里操作。标题填在「输入标题会更受欢迎（选填）」（最多 20 字），正文填在「分享你此刻的想法」（最多 1000 字）；视频用页面上的视频上传控件上传，等预览出现。需要的话题用「添加话题」选，不要在正文里重复追加同一个话题。点开「发布设置」时只处理创作声明和身份：如果内容含 AI 生成/辅助创作，按实际选择「含AI辅助创作」；转载、虚构等按实际情况选择，否则保留默认的「无需创作声明」。不要随意切换社区身份/匿名设置。脉脉社区动态页没有「仅自己可见」选项，这篇按公开动态发布。点击「发动态」后，确认自己的主页/动态列表里出现该内容再报 success；页面提示审核或需要验证时按实际状态写入 note。`
+    : `平台页面提示（脉脉）：打开社区首页（${meta.creatorUrl}）后，在顶部发动态编辑框里操作。标题填在「输入标题会更受欢迎（选填）」（最多 20 字），正文填在「分享你此刻的想法」（最多 1000 字）。有图片时用页面上的图片上传入口（helpText 提示「上传/粘贴(ctrl+v)图片」），等缩略图出现；没有素材也可以只发文字。需要的话题用「添加话题」选，不要在正文里重复追加同一个话题。点开「发布设置」时只处理创作声明和身份：如果内容含 AI 生成/辅助创作，按实际选择「含AI辅助创作」；转载、虚构等按实际情况选择，否则保留默认的「无需创作声明」。不要随意切换社区身份/匿名设置。脉脉社区动态页没有「仅自己可见」选项，这篇按公开动态发布。点击「发动态」后，确认自己的主页/动态列表里出现该内容再报 success；页面提示审核或需要验证时按实际状态写入 note。`;
   return [
     `【自媒体工作台 · computer use 发布单】`,
     `发布单号：${run.id}`,
@@ -281,9 +285,17 @@ function buildPublishPrompt({ item, platform, account, target, run, actor }) {
     `可见范围：${VISIBILITY_LABEL[run.visibility]}`,
     `目标发布页：${meta.creatorUrl}`,
     ``,
-    platform === 'xhs' ? `【小红书标题】\n${title}` : `【抖音标题/主题】\n${item.title}`,
+    platform === 'xhs'
+      ? `【小红书标题】\n${title}`
+      : platform === 'maimai'
+        ? `【脉脉标题（选填，最多 20 字）】\n${title || '（留空）'}`
+        : `【抖音标题/主题】\n${item.title}`,
     ``,
-    platform === 'xhs' ? `【小红书正文】\n${body}` : `【抖音文案】\n${body}`,
+    platform === 'xhs'
+      ? `【小红书正文】\n${body}`
+      : platform === 'maimai'
+        ? `【脉脉动态正文】\n${body}`
+        : `【抖音文案】\n${body}`,
     ``,
     `【话题标签】\n${tags || '（无）'}`,
     `话题去重：正文里已经出现的 #话题 不要重复追加；正文里没有的话题，再用平台的「话题 / 话题标签」控件添加。若正文里的「#」没有被识别成话题，优先用页面的话题建议或话题按钮重新选中一次，不要重复粘贴话题。`,
@@ -294,12 +306,12 @@ function buildPublishPrompt({ item, platform, account, target, run, actor }) {
     `1. 这是自媒体工作台派发的发布任务。先调用 smw_get 读取内容 id=${item.id} 的最新信息；如与上面不一致，以 smw_get 和平台页面为准。`,
     `2. 使用 DSH 内置 computer use（cua_run_code）操作桌面上的 Chrome/Edge。只操作用户已授权的浏览器窗口，不读取、不输入、不询问任何密码或验证码。`,
     `3. 打开目标发布页（${meta.creatorUrl}）；若地址变更，从创作者中心首页进入发布页。按页面实际可见的控件上传素材、填写标题/正文/标签（不要重复追加同一话题）、选择可见范围「${VISIBILITY_LABEL[run.visibility]}」，每一步后重新观察页面确认结果。上传图片要等缩略图或预览出现；上传视频要等转码/预览和可点击的发布按钮出现。`,
-    `4. 发布前最后核对页面实际显示：账号昵称、标题、正文首行、素材缩略图、可见范围。发布后必须回到平台页面确认作品已出现，才算成功；看不到作品就不要报成功。若列表显示「审核中」「仅私密可见」等状态，把实际看到的状态写进 note，不要把它改写成「公开已发布」。`,
-    `5. 遇到登录失效、验证码、二次验证、实名/协议弹窗需要用户判断、页面无法识别、或 computer use 不可用时：停止操作，调用 smw_publish_report 记录 status=blocked 或 failed，写明卡在哪一步和页面提示，并附截图路径（如果已截图）。不要尝试绕过。`,
+    `4. 发布前最后核对页面实际显示：账号昵称、标题、正文首行、素材缩略图（如有）、可见范围。发布后必须回到平台页面确认作品已出现，才算成功；看不到作品就不要报成功。若列表显示「审核中」「仅私密可见」等状态，把实际看到的状态写进 note，不要把它改写成「公开已发布」。`,
+    `5. 遇到登录失效、验证码、二次验证、实名/协议弹窗需要用户判断、页面无法识别、或 computer use 不可用时：停止操作，调用 smw_publish_report 记录 status=blocked 或 failed，写明卡在哪一步和页面提示，并附截图路径（如果已截图）。不要尝试绕过。如果明确是账号被登出（进入登录/注册页），再调用 smw_account_update 把账号 ${account.id} 标成 status="expired"，并在 note 里写登录失效；如果只是验证码/二次验证/风控，不等于未登录，不要改账号状态。`,
     `6. 只处理这一条发布单，不要顺带操作其他内容或切换到其他账号。不要重复点击发布；如果无法确定是否已成功，记录 blocked。`,
     `7. 成功后调用 smw_publish_report：{ runId: "${run.id}", status: "success", verified: true, postId?: 平台作品 ID, postUrl?: 作品链接, note: "页面实际显示的状态和核对结果", evidence?: 截图路径或证据 }。`,
     `8. 当前会话是执行人，工作台记录的操作者为「${actor}」。不要通过私有 API 或外部脚本绕过页面；必须用 computer use 完成页面操作。`,
-    platform === 'douyin' ? douyinHint : xhsHint,
+    platform === 'douyin' ? douyinHint : platform === 'maimai' ? maimaiHint : xhsHint,
   ].join('\n');
 }
 
@@ -578,6 +590,60 @@ function writingPrompt(state, payload) {
   };
 }
 
+/* --------------------------------------------------------------- operations */
+
+function cancelPublish(state, payload, meta) {
+  const item = itemOrThrow(state, payload.id || payload.itemId);
+  const platform = platformOrThrow(payload.platform);
+  const target = item.targets[platform];
+  if (!target) fail(`这篇内容没有 ${PLATFORMS[platform].name} 平台目标。`);
+  if (!['queued', 'publishing'].includes(target.publishStatus)) {
+    fail('这个平台当前没有进行中的发布单，不需要解除。');
+  }
+  const run = (target.runs || []).find((entry) => entry.id === target.runId) || null;
+  if (!run) fail('找不到当前发布单，无法解除；请刷新后重试。');
+  const reason = multiline(payload.reason, 2000) || '用户在「数据」页之后手动解除卡住的发布单（尚未在平台页面确认是否已有作品）。';
+  run.status = 'failed';
+  run.note = reason;
+  run.verified = false;
+  run.finishedAt = meta.at;
+  run.updatedAt = meta.at;
+  target.publishStatus = 'failed';
+  target.error = reason;
+  item.updatedAt = meta.at;
+  syncItemPublishStatus(item, meta.at);
+  return { itemId: item.id, platform, runId: run.id, itemStatus: item.status };
+}
+
+function loginCheckPrompt(state, payload) {
+  let accounts = state.accounts || [];
+  const accountId = text(payload.accountId || payload.id, 80);
+  if (accountId) {
+    const one = findAccount(state, accountId);
+    if (!one) fail('账号不存在。');
+    accounts = [one];
+  }
+  if (!accounts.length) fail('还没有账号，先在账号页添加一个账号。');
+  const rows = accounts.map((account) => {
+    const platform = PLATFORMS[account.platform];
+    return `- ${platform.name}「${account.name}」| 账号 id=${account.id} | 当前台账状态=${ACCOUNT_STATUS_LABEL[account.status]} | 检查地址=${platform.creatorUrl}`;
+  });
+  return {
+    prompt: [
+      '【自媒体工作台 · 登录状态检查】',
+      '请用 DSH 内置 computer use（cua_run_code）在桌面 Chrome/Edge 里只读检查下面这些账号是否仍处于登录状态。只打开平台的创作者中心 / 后台页面；不要发布、修改资料或设置，不要输入或询问密码、验证码，不要使用私有 API。',
+      '',
+      ...rows,
+      '',
+      '判断与回写：',
+      '1. 能看到平台的创作者后台（例如发布入口、笔记管理 / 内容管理、账号昵称）就是已登录；如果被跳转到登录、注册、扫码或短信验证码页，就是未登录。',
+      '2. 对每个账号调用 smw_account_update，只改 status：已登录传 "ready"，被登录页拦住传 "expired"。在 note 里写一句看到的依据，例如「登录检查：创作服务平台可见」。不要改账号名称、链接或其它字段。',
+      '3. 如果只是后台里的二次验证 / 安全校验 / 滑块，或者页面打不开、无法辨认，就不要猜，不要改 status；最后说明卡在哪里。',
+      '4. 最后用一两句话汇报每个账号：已登录、需要重新登录、或无法确认。',
+    ].join('\n'),
+  };
+}
+
 /* -------------------------------------------------------------- monitoring */
 
 function monitorReport(state, payload, meta) {
@@ -663,7 +729,7 @@ function monitorPrompt(state, payload) {
       ...rows,
       '',
       '要做的事：',
-      '1. 打开对应平台的创作者中心管理页（小红书：创作服务平台 → 笔记管理；抖音：创作者中心 → 内容管理）。如果登录失效、出现验证码、风控页或页面无法识别，就停下说明卡在哪一步，不要绕过，不要输入或询问密码/验证码，也不要动用私有 API 或外部脚本。',
+      '1. 打开对应平台的作品管理页（小红书：创作服务平台 → 笔记管理；抖音：创作者中心 → 内容管理；脉脉：社区首页 → 自己的主页 / 动态列表里找到刚发的动态）。如果登录失效、出现验证码、风控页或页面无法识别，就停下说明卡在哪一步，不要绕过，不要输入或询问密码/验证码，也不要动用私有 API 或外部脚本。',
       '2. 只针对上面列出的目标，按标题、发布时间、封面、可见范围在列表中核找到对应作品。不要修改、删除、重新发布任何内容，也不要操作其他作品。',
       '3. 读取作品在页面当前显示的状态和可见范围（比如 审核中、已发布、仅自己可见、未通过、已删除等）。用 smw_monitor_report 回写：id、platform、state、note、可选 evidence。state 只能取 reviewing（审核中）、live（已发布/公开）、private（已发布/私密）、rejected（未通过）、removed（已删除/下架）、unknown（无法判断）。',
       '4. 如果作品页面或列表显示了数据，只读取实际可见的数字：views（观看/浏览/播放）、likes（点赞/赞）、comments（评论）、favorites（收藏）、shares（分享）、followers（涨粉，如果有）。调用 smw_monitor_report 时传 metrics 对象，可只传页面看到的字段；看不到或显示“—”的字段不要填、不要估算。',
@@ -688,6 +754,8 @@ export const ACTIONS = {
   writing_prompt: writingPrompt,
   monitor_report: monitorReport,
   monitor_prompt: monitorPrompt,
+  cancel_publish: cancelPublish,
+  login_check_prompt: loginCheckPrompt,
 };
 
 export function performAction(state, action, payload, meta) {

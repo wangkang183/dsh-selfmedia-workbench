@@ -44,9 +44,19 @@ export const PLATFORMS = {
     titleLimit: 0,
     bodyLimit: 1000,
   },
+  maimai: {
+    id: 'maimai',
+    name: '脉脉',
+    creatorUrl: 'https://maimai.cn/community/home/recommended',
+    homeUrl: 'https://maimai.cn',
+    // 脉脉社区动态页没有「仅自己可见」选项；目标范围只有公开发布。
+    visibility: ['public'],
+    titleLimit: 20,
+    bodyLimit: 1000,
+  },
 };
 
-export const PLATFORM_IDS = ['xhs', 'douyin'];
+export const PLATFORM_IDS = ['xhs', 'douyin', 'maimai'];
 
 export const ITEM_STATUSES = ['draft', 'ready', 'publishing', 'published', 'archived'];
 
@@ -232,7 +242,9 @@ export function normalizeTags(value) {
 
 export function normalizeVisibility(platform, value, fallback = 'private') {
   const allowed = PLATFORMS[platform] ? PLATFORMS[platform].visibility : [];
-  return allowed.includes(value) ? value : fallback;
+  if (allowed.includes(value)) return value;
+  if (allowed.includes(fallback)) return fallback;
+  return allowed[0] || fallback;
 }
 
 export function normalizeAccountStatus(value) {
@@ -774,6 +786,7 @@ export function resolvePlatformId(value) {
   const id = String(value || '').trim().toLowerCase();
   if (id === 'xhs' || id === 'xiaohongshu' || id === '小红书') return 'xhs';
   if (id === 'douyin' || id === 'dy' || id === '抖音') return 'douyin';
+  if (id === 'maimai' || id === '脉脉') return 'maimai';
   return PLATFORM_IDS.includes(id) ? id : null;
 }
 

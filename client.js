@@ -138,6 +138,13 @@ window.__ModuleLoader__.load({
       publish_precheck_ok: '内容检查通过，可以生成发布单。',
       publish_precheck_fix: '先修正下面的问题，再生成发布单：',
       publish_precheck_counts: '标题 {titleLen} 字 · 正文 {bodyLen} 字 · 素材 {materials} 个',
+      detail_release: '解除卡住',
+      publish_release_confirm: '解除这条卡住的发布单？只在你确认 Agent 已停止，或者超过 15 分钟没有任何回写时使用。解除后可以重新生成发布单；如果平台其实已经发出去，可能重复发帖，请先到平台确认。',
+      publish_released: '发布单已解除占用，内容回到待发布。请先到平台确认没有已经发出的作品，再决定是否重试。',
+      accounts_check_login: '检查登录状态',
+      accounts_check_hint: '用 computer use 只读打开创作者中心，确认账号是否还处于登录状态；不会替你登录或输入验证码。',
+      login_check_sent: '登录检查任务已送进当前对话，等待 computer use 核对后会更新账号状态。',
+      login_check_nochat: '当前没有可用的对话输入框；请到对话里说「检查自媒体工作台的账号登录状态」。',
       publish_need_account: '这个平台还没有账号。',
       publish_need_ready: '账号还没有标记为「已登录可用」。请先到账号页确认，再生成发布单。',
       go_accounts: '去账号页',
@@ -206,6 +213,7 @@ window.__ModuleLoader__.load({
       form_title: '标题',
       form_title_ph: '一句话说清这条内容',
       form_title_xhs: '小红书标题',
+      form_title_short: '短标题（小红书 / 脉脉）',
       form_title_xhs_ph: '不填就沿用工作标题，最多 20 字',
       form_body: '正文 / 口播文案',
       form_body_ph: '写清楚这条内容想说什么、给谁看。',
@@ -262,11 +270,16 @@ window.__ModuleLoader__.load({
     };
 
     const PLATFORM = {
-      xhs: { name: '小红书', short: '小', cls: 'is-xhs' },
-      douyin: { name: '抖音', short: '抖', cls: 'is-douyin' },
+      xhs: { name: '小红书', short: '小', cls: 'is-xhs', visibility: ['private', 'public'] },
+      douyin: { name: '抖音', short: '抖', cls: 'is-douyin', visibility: ['private', 'friends', 'public'] },
+      maimai: { name: '脉脉', short: '脉', cls: 'is-maimai', visibility: ['public'] },
     };
 
-    const PLATFORM_IDS = ['xhs', 'douyin'];
+    const PLATFORM_IDS = ['xhs', 'douyin', 'maimai'];
+
+    function platformVisibility(platform) {
+      return (PLATFORM[platform] && PLATFORM[platform].visibility) || ['private', 'public'];
+    }
 
     const VIS = { private: '仅自己可见', friends: '好友可见', public: '公开' };
 
@@ -428,6 +441,14 @@ window.__ModuleLoader__.load({
 
     function targetsOf(item) {
       return (item.platforms || []).map((platform) => item.targets && item.targets[platform]).filter(Boolean);
+    }
+
+    function isStalePublishingTarget(target) {
+      if (!target || !['queued', 'publishing'].includes(target.publishStatus)) return false;
+      const run = (target.runs || [])[0];
+      const anchor = target.lastAttemptAt || (run && run.createdAt) || '';
+      const ts = Date.parse(anchor);
+      return Number.isFinite(ts) && Date.now() - ts > 15 * 60 * 1000;
     }
 
     function accountName(state, accountId) {
@@ -1400,6 +1421,12 @@ window.__ModuleLoader__.load({
 .smw-root .smw-pub-issues{margin:2px 0 0;padding-left:16px;font-size:12px;line-height:18px;color:var(--smw-ink-2)}
 .smw-root .smw-pub-issues li{margin:1px 0}
 
+
+/* v0.7 · Maimai platform colors */
+.smw-root .smw-plat.is-maimai{color:var(--smw-violet);background:color-mix(in srgb,var(--smw-violet) 12%,transparent)}
+.smw-root .smw-plat.is-maimai .smw-plat-mark{background:var(--smw-violet);color:var(--smw-on-accent)}
+.smw-root .smw-acct-mark.is-maimai{background:var(--smw-violet);color:var(--smw-on-accent)}
+
 @media (prefers-reduced-motion: reduce){
   .smw-root *,.smw-root *::before,.smw-root *::after{animation-duration:.001ms !important;transition-duration:.001ms !important;scroll-behavior:auto !important}
 }
@@ -1658,7 +1685,7 @@ window.__ModuleLoader__.load({
             h('select', { className: 'smw-select', value: status, onChange: (event) => props.onFilter({ status: event.target.value }) },
               statusOptions.map(([value, label]) => h('option', { key: value, value }, `${label}（${counts[value] || 0}）`)))),
           h('div', { className: 'smw-seg', role: 'group', 'aria-label': '平台筛选' },
-            ['all', 'xhs', 'douyin'].map((key) => h('button', {
+            ['all', ...PLATFORM_IDS].map((key) => h('button', {
               key,
               type: 'button',
               className: `smw-seg-btn ${platform === key ? 'is-on' : ''}`,
@@ -1710,7 +1737,7 @@ window.__ModuleLoader__.load({
       return h('div', null,
         h('div', { className: 'smw-toolbar' },
           h('div', { className: 'smw-seg', role: 'group', 'aria-label': '平台筛选' },
-            ['all', 'xhs', 'douyin'].map((key) => h('button', {
+            ['all', ...PLATFORM_IDS].map((key) => h('button', {
               key,
               type: 'button',
               className: `smw-seg-btn ${platform === key ? 'is-on' : ''}`,
@@ -1788,6 +1815,15 @@ window.__ModuleLoader__.load({
     function AccountsView(props) {
       const state = props.state;
       return h('div', null,
+        h('div', { className: 'smw-toolbar' },
+          h('span', { className: 'smw-hint' }, T.accounts_check_hint),
+          h('span', { className: 'smw-toolbar-spacer' }),
+          h('button', {
+            type: 'button',
+            className: 'smw-btn',
+            disabled: props.busy === 'login-check',
+            onClick: props.onCheckLogin,
+          }, h(Icon, { name: 'refresh', size: 14, className: props.busy === 'login-check' ? 'smw-spin' : '' }), T.accounts_check_login)),
         h('div', { className: 'smw-acct-sections' }, PLATFORM_IDS.map((platform) => {
           const accounts = allAccountsFor(state, platform);
           return h('section', { key: platform },
@@ -1806,7 +1842,7 @@ window.__ModuleLoader__.load({
               })))
               : h('div', { className: 'smw-note-card' }, h(Icon, { name: 'user', size: 15 }), h('span', null, T.accounts_empty)));
         })),
-        h('div', { className: 'smw-pagefoot' }, '账号登录状态由你手工确认。工作台不读取浏览器登录态，也不保存密码、Cookie 或令牌。'));
+        h('div', { className: 'smw-pagefoot' }, '账号登录状态由你手工确认，或点上方「检查登录状态」让 computer use 只读核对。工作台不读取浏览器登录态，也不保存密码、Cookie 或令牌。'));
     }
 
     function AccountCard(props) {
@@ -1856,6 +1892,14 @@ window.__ModuleLoader__.load({
         const result = await props.onTransition(event);
         setLocalBusy('');
         if (!result || !result.ok) setLocalError((result && result.error) || '状态更新失败');
+      }
+
+      async function releaseTarget(platform) {
+        setLocalError('');
+        setLocalBusy('release');
+        const result = await props.onRelease(platform);
+        setLocalBusy('');
+        if (result && result.error) setLocalError(result.error);
       }
 
       function copyPath(path) {
@@ -1947,8 +1991,10 @@ window.__ModuleLoader__.load({
           const status = target.publishStatus;
           const canBegin = item.status === 'ready' && ['idle', 'failed', 'blocked'].includes(status);
           const canResend = status === 'queued' || status === 'publishing';
+          const stale = isStalePublishingTarget(target);
           let metaText = target.runId ? `最近发布单 ${target.runId}` : '还没有生成发布单';
           if (!target.runId && item.status === 'draft') metaText = '先标记待发布，再生成发布单';
+          if (stale) metaText += ' · 已超过 15 分钟未回写';
           return h('div', { key: platform, className: 'smw-target-card' },
             h('div', { className: 'smw-target-top' },
               h(PlatformPill, { platform }),
@@ -1965,6 +2011,7 @@ window.__ModuleLoader__.load({
               h('div', { className: 'smw-target-actions' },
                 canBegin ? h('button', { type: 'button', className: 'smw-btn is-primary is-sm', disabled: busy, onClick: () => props.onPublish(platform) }, status === 'idle' ? T.detail_publish_now : T.publish_retry) : null,
                 canResend ? h('button', { type: 'button', className: 'smw-btn is-primary is-sm', disabled: busy, onClick: () => props.onResend(platform) }, T.detail_resend) : null,
+                canResend && stale ? h('button', { type: 'button', className: 'smw-btn is-danger is-sm', disabled: busy, onClick: () => releaseTarget(platform) }, T.detail_release) : null,
                 status === 'published' ? h('span', { className: 'smw-pub-ok' }, h(Icon, { name: 'check', size: 13 }), '已核实') : null)));
         })));
 
@@ -2011,7 +2058,7 @@ window.__ModuleLoader__.load({
           key: 'published',
           label: '已发布目标',
           value: monitor.publishedTargets || 0,
-          sub: `小红书 ${(monitor.platforms?.xhs?.published || 0)} 条 · 抖音 ${(monitor.platforms?.douyin?.published || 0)} 条`,
+          sub: PLATFORM_IDS.map((id) => `${PLATFORM[id].name} ${(monitor.platforms?.[id]?.published || 0)} 条`).join(' · '), 
         },
         {
           key: 'reviewing',
@@ -2267,6 +2314,7 @@ window.__ModuleLoader__.load({
 
       const showXhs = form.platforms.includes('xhs');
       const showDouyin = form.platforms.includes('douyin');
+      const showShortTitle = showXhs || form.platforms.includes('maimai');
 
       return h('div', { className: 'smw-subpage smw-formpage' },
         h('div', { className: 'smw-detail-bar' },
@@ -2325,15 +2373,15 @@ window.__ModuleLoader__.load({
                   imageError ? h('div', { className: 'smw-form-error', style: { margin: 0 } }, imageError) : null,
                   imageHint ? h('div', { className: 'smw-hint' }, h(Icon, { name: 'check', size: 12 }), ' ', imageHint) : null)
                 : h('div', { className: 'smw-hint' }, 'DeepSeek 默认文本模型不能生图；要先填写一个能生图的模型。')),
-            showXhs ? h('label', { className: 'smw-field' },
+            showShortTitle ? h('label', { className: 'smw-field' },
               h('span', { className: 'smw-label', style: { display: 'flex', justifyContent: 'space-between', gap: 8 } },
-                h('span', null, T.form_title_xhs, ' ', h('em', null, '留空沿用工作标题')),
+                h('span', null, T.form_title_short, ' ', h('em', null, '留空沿用工作标题')),
                 h('span', { className: `smw-hint ${charLength(form.titleXhs || form.title) > 20 ? 'is-danger' : ''}` }, `${charLength(form.titleXhs || form.title)}/20`)),
               h('input', { className: 'smw-input', value: form.titleXhs, onChange: (event) => setField('titleXhs', event.target.value), placeholder: T.form_title_xhs_ph, maxLength: 40 })) : null,
             h('label', { className: 'smw-field' },
               h('span', { className: 'smw-label', style: { display: 'flex', justifyContent: 'space-between', gap: 8 } },
                 h('span', null, T.form_body),
-                showXhs ? h('span', { className: `smw-hint ${charLength(form.body) > 1000 ? 'is-danger' : ''}` }, `${charLength(form.body)}/1000`) : null),
+                h('span', { className: `smw-hint ${charLength(form.body) > 1000 ? 'is-danger' : ''}` }, `${charLength(form.body)}/1000`)),
               h('textarea', { className: 'smw-textarea', rows: 6, value: form.body, onChange: (event) => setField('body', event.target.value), placeholder: T.form_body_ph })),
             showDouyin ? h('label', { className: 'smw-field' },
               h('span', { className: 'smw-label', style: { display: 'flex', justifyContent: 'space-between', gap: 8 } },
@@ -2372,24 +2420,27 @@ window.__ModuleLoader__.load({
         name: editing ? editing.name : '',
         handle: editing ? editing.handle || '' : '',
         status: editing ? editing.status : 'pending',
-        defaultVisibility: editing ? editing.defaultVisibility : 'private',
+        defaultVisibility: editing ? editing.defaultVisibility : platformVisibility(props.platform || 'xhs')[0],
         profileUrl: editing ? editing.profileUrl || '' : '',
         note: editing ? editing.note || '' : '',
       }));
       const [error, setError] = useState('');
       const [saving, setSaving] = useState(false);
-      const visibilityOptions = form.platform === 'xhs' ? ['private', 'public'] : ['private', 'friends', 'public'];
+      const visibilityOptions = platformVisibility(form.platform);
 
       function setField(key, value) {
         setForm((prev) => ({ ...prev, [key]: value }));
       }
 
       function changePlatform(platform) {
-        setForm((prev) => ({
-          ...prev,
-          platform,
-          defaultVisibility: (platform === 'xhs' ? ['private', 'public'] : ['private', 'friends', 'public']).includes(prev.defaultVisibility) ? prev.defaultVisibility : 'private',
-        }));
+        setForm((prev) => {
+          const options = platformVisibility(platform);
+          return {
+            ...prev,
+            platform,
+            defaultVisibility: options.includes(prev.defaultVisibility) ? prev.defaultVisibility : options[0],
+          };
+        });
       }
 
       async function submit(event) {
@@ -2463,30 +2514,29 @@ window.__ModuleLoader__.load({
         return accounts[0] ? accounts[0].id : '';
       });
       const selected = accounts.find((account) => account.id === accountId) || null;
-      const allowedVisibility = platform === 'xhs' ? ['private', 'public'] : ['private', 'friends', 'public'];
+      const allowedVisibility = platformVisibility(platform);
       const [visibility, setVisibility] = useState(() => {
         const preferred = target ? target.visibility : 'private';
-        return allowedVisibility.includes(preferred) ? preferred : 'private';
+        return allowedVisibility.includes(preferred) ? preferred : allowedVisibility[0];
       });
       const [submitting, setSubmitting] = useState(false);
       const [error, setError] = useState('');
-      const checkTitle = platform === 'xhs' ? (item.titleXhs || item.title || '') : (item.title || '');
-      const checkBody = platform === 'xhs' ? (item.body || '') : (item.captionDouyin || item.body || '');
+      const checkTitle = platform === 'douyin' ? (item.title || '') : (item.titleXhs || item.title || '');
+      const checkBody = platform === 'douyin' ? (item.captionDouyin || item.body || '') : (item.body || '');
       const checkTitleLen = charLength(checkTitle);
       const checkBodyLen = charLength(checkBody);
       const precheck = [];
-      if (platform === 'xhs') {
-        if (!checkTitle.trim()) precheck.push('缺少小红书标题');
-        else if (checkTitleLen > 20) precheck.push(`小红书标题 ${checkTitleLen}/20 字，超过 20 字`);
-        if (!checkBody.trim()) precheck.push('小红书正文为空');
-        else if (checkBodyLen > 1000) precheck.push(`小红书正文 ${checkBodyLen}/1000 字，超过 1000 字`);
-      } else {
-        if (!checkBody.trim()) precheck.push('抖音文案为空');
-        else if (checkBodyLen > 1000) precheck.push(`抖音文案 ${checkBodyLen}/1000 字，超过 1000 字`);
+      if (platform !== 'douyin') {
+        const titleLabel = platform === 'maimai' ? '脉脉标题' : '小红书标题';
+        if (!checkTitle.trim()) precheck.push(`缺少${titleLabel}`);
+        else if (checkTitleLen > 20) precheck.push(`${titleLabel} ${checkTitleLen}/20 字，超过 20 字`);
       }
-      if (!item.materials.length) {
+      const bodyLabel = platform === 'douyin' ? '抖音文案' : `${PLATFORM[platform].name}${platform === 'maimai' ? '动态正文' : '正文'}`;
+      if (!checkBody.trim()) precheck.push(`${bodyLabel}为空`);
+      else if (checkBodyLen > 1000) precheck.push(`${bodyLabel} ${checkBodyLen}/1000 字，超过 1000 字`);
+      if (!item.materials.length && platform !== 'maimai') {
         precheck.push('还没有素材，至少需要一张图片或一个视频');
-      } else {
+      } else if (item.materials.length) {
         for (const material of item.materials) {
           if (/^https?:\/\//i.test(material.path)) continue;
           if (!/^[A-Za-z]:[\\/]/.test(material.path) && !String(material.path).startsWith('/')) {
@@ -2580,7 +2630,9 @@ window.__ModuleLoader__.load({
               }, VIS[value])))),
           h('div', { className: 'smw-hint' }, platform === 'xhs'
             ? '小红书标题最多 20 字、正文最多 1000 字。生成发布单前会再次校验。'
-            : '抖音文案最多 1000 字；默认用「仅自己可见」可以先做一次安全演练。'),
+            : platform === 'maimai'
+              ? '脉脉动态标题最多 20 字、正文最多 1000 字，可以只发文字；脉脉社区动态没有「仅自己可见」选项，只能公开发布。生成发布单前会再次校验。'
+              : '抖音文案最多 1000 字；默认用「仅自己可见」可以先做一次安全演练。'),
           h('div', { className: 'smw-sheet-actions' },
             h('button', { type: 'button', className: 'smw-btn is-ghost', onClick: props.onClose, disabled: submitting }, T.form_cancel),
             h('button', {
@@ -2934,6 +2986,47 @@ window.__ModuleLoader__.load({
         }
       }
 
+      async function releasePublish(itemId, platform) {
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(T.publish_release_confirm)) {
+          return { ok: false, cancelled: true };
+        }
+        setBusy('release');
+        try {
+          const data = await apiAction('cancel_publish', {
+            itemId,
+            platform,
+            reason: '用户从内容详情手动解除卡住的发布单（尚未在平台核实是否已有作品，请先确认没有重复作品再重试）。',
+          });
+          applyPayload(data);
+          showToast(T.publish_released, 'warn');
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: String((err && err.message) || err) };
+        } finally {
+          setBusy('');
+        }
+      }
+
+      async function checkLogin() {
+        setBusy('login-check');
+        try {
+          const data = await apiAction('login_check_prompt', {});
+          applyPayload(data);
+          const dispatched = await sendPromptToChat(data.result.prompt);
+          showToast(
+            dispatched.sent
+              ? T.login_check_sent
+              : dispatched.copied
+                ? '登录检查任务已复制到剪贴板，请粘贴到当前对话执行。'
+                : T.login_check_nochat,
+            dispatched.sent ? 'ok' : 'warn');
+        } catch (err) {
+          showToast(String((err && err.message) || err), 'error');
+        } finally {
+          setBusy('');
+        }
+      }
+
       function handleTab(next) {
         resetSubpage();
         setTab(next);
@@ -3018,6 +3111,7 @@ window.__ModuleLoader__.load({
             onTransition: (event) => transitionItem(selected.id, event),
             onPublish: (platform) => openPublishDialog(selected.id, platform),
             onResend: (platform) => resendPrompt(selected.id, platform),
+            onRelease: (platform) => releasePublish(selected.id, platform),
             onToast: (message) => showToast(message),
           })
           : h('div', { className: 'smw-card' }, h(Empty, {
@@ -3076,6 +3170,7 @@ window.__ModuleLoader__.load({
             onNewAccount: (platform) => openAccountForm('new', platform),
             onEditAccount: (account) => openAccountForm('edit', account),
             onSetAccountStatus: setAccountStatus,
+            onCheckLogin: checkLogin,
           });
         } else if (tab === 'monitor') {
           view = h(MonitorView, {

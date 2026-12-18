@@ -142,6 +142,7 @@ try {
   assert.match(begun.result.prompt, /重复追加/);
   assert.match(begun.result.prompt, /公开可见/);
   assert.match(begun.result.prompt, /内容形式：图文/);
+  assert.match(begun.result.prompt, /smw_account_update/);
   assert.ok(begun.result.prompt.includes(cover));
   assert.equal(begun.state.items.find((item) => item.id === id).status, 'publishing');
   expectFail(() => actions.runAction('begin_publish', { id, platform: 'xhs' }), /发布中|不重复/);
@@ -191,6 +192,21 @@ try {
   expectFail(() => actions.runAction('publish_report', { runId: secondRun.runId, status: 'failed', note: '历史单' }), /不是该平台当前发布单|已经结束/);
   actions.runAction('publish_report', { runId: retry.result.runId, status: 'failed', note: '演练结束' });
 
+  // A stuck publish run can be released from the details view without a new tool.
+  const thirdRun = actions.runAction('begin_publish', { id: second, platform: 'douyin' }).result;
+  const cancelled = actions.runAction('cancel_publish', { id: second, platform: 'douyin', reason: '测试解除卡住' });
+  const thirdItem = cancelled.state.items.find((item) => item.id === second);
+  assert.equal(thirdItem.status, 'ready');
+  assert.equal(thirdItem.targets.douyin.publishStatus, 'failed');
+  assert.match(thirdItem.targets.douyin.error, /测试解除卡住/);
+  assert.equal(thirdItem.targets.douyin.runs.find((run) => run.id === thirdRun.runId).status, 'failed');
+  expectFail(() => actions.runAction('cancel_publish', { id: second, platform: 'douyin' }), /当前没有进行中的发布单/);
+  expectFail(() => actions.runAction('publish_report', { runId: thirdRun.runId, status: 'success', verified: true, note: '已解除' }), /已经结束/);
+  const loginPrompt = actions.runAction('login_check_prompt', {}).result.prompt;
+  assert.match(loginPrompt, /smw_account_update/);
+  assert.match(loginPrompt, /小红书/);
+  assert.match(loginPrompt, /不要输入或询问密码/);
+
   // Writing prompt uses notes and never changes content -----------------------
   const wp = actions.runAction('writing_prompt', { id: second });
   assert.match(wp.result.prompt, new RegExp(second));
@@ -234,6 +250,34 @@ try {
   assert.ok(store.loadState().accounts.some((account) => account.id === addedAccount.id));
   assert.equal(store.loadState().members, undefined);
   assert.ok(store.monitorOverview(store.loadState()).alerts.some((alert) => alert.kind === 'account-not-ready'), 'pending XHS test account should show as an account alert');
+
+  // Maimai: text-only public dynamic, 20-char title, 1000-char body -----------
+  expectFail(() => actions.runAction('account_add', { platform: 'maimai', name: '脉脉·私密测试', defaultVisibility: 'private' }), /默认可见范围不合法/);
+  const maimaiAccount = actions.runAction('account_add', {
+    platform: 'maimai',
+    name: '脉脉·测试号',
+    status: 'ready',
+    defaultVisibility: 'public',
+  }).result.account;
+  assert.equal(maimaiAccount.platform, 'maimai');
+  assert.equal(maimaiAccount.defaultVisibility, 'public');
+  const maimaiItemId = actions.runAction('create_item', {
+    title: '脉脉发布演练',
+    body: '这是一条只发脉脉的文字动态。',
+    platforms: ['maimai'],
+    notes: '脉脉测试：公开发布',
+  }).result.itemId;
+  actions.runAction('transition', { id: maimaiItemId, event: 'mark_ready' });
+  expectFail(() => actions.runAction('begin_publish', { id: maimaiItemId, platform: 'maimai', visibility: 'private' }), /可见范围只能是/);
+  const maimaiRun = actions.runAction('begin_publish', { id: maimaiItemId, platform: 'maimai' }).result;
+  assert.equal(maimaiRun.visibility, 'public');
+  assert.match(maimaiRun.prompt, /脉脉/);
+  assert.match(maimaiRun.prompt, /发动态/);
+  assert.match(maimaiRun.prompt, /分享你此刻的想法/);
+  assert.match(maimaiRun.prompt, /含AI辅助创作/);
+  assert.match(maimaiRun.prompt, /没有「仅自己可见」选项/);
+  actions.runAction('publish_report', { runId: maimaiRun.runId, status: 'success', verified: true, note: '脉脉动态已出现，已核实' });
+  assert.equal(store.loadState().items.find((item) => item.id === maimaiItemId).status, 'published');
 
   // Tool table and one end-to-end read --------------------------------------
   const defs = tools.createTools();
@@ -285,8 +329,8 @@ try {
   expectFail(() => actions.runAction('clear_samples', {}), /confirm:true/);
   const cleared = actions.runAction('clear_samples', { confirm: true });
   assert.equal(cleared.result.removed, 4);
-  assert.equal(cleared.state.items.length, 3); // two real items + one created by tool
-  assert.equal(cleared.state.accounts.length, 3);
+  assert.equal(cleared.state.items.length, 4); // three real items + one created by tool
+  assert.equal(cleared.state.accounts.length, 4);
   assert.equal(cleared.state.members, undefined);
 
   console.log('selfmedia-workbench core tests passed');
