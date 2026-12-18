@@ -151,7 +151,7 @@ function listResource(args) {
       `工作台统计（rev ${state.rev}）`,
       `内容 ${s.activeItems} 条（不含归档）：草稿 ${s.counts.draft} / 待发布 ${s.counts.ready} / 发布中 ${s.counts.publishing} / 已发布 ${s.counts.published} / 归档 ${s.counts.archived}`,
       `本周到期 ${s.dueThisWeek} / 已逾期 ${s.overdue} / 近 30 天发布 ${s.publishedLast30}`,
-      `平台已发布目标：小红书 ${s.platformPublished.xhs}，抖音 ${s.platformPublished.douyin}`,
+      `平台已发布目标：${PLATFORM_IDS.map((id) => `${PLATFORMS[id].name} ${s.platformPublished[id] || 0}`).join('，')}`,
       s.queue.length ? `需要关注的发布目标：\n${s.queue.map(({ item, target }) => `- ${targetText(state, target)} | ${soft(item.title, 60)} | id=${item.id}`).join('\n')}` : '当前没有进行中或失败的发布目标。',
     ].join('\n');
   }

@@ -90,6 +90,26 @@ function summaryItem(item) {
   };
 }
 
+function copyFieldsSnapshot(item, at) {
+  return {
+    id: makeId('rev'),
+    title: item.title,
+    titleXhs: item.titleXhs || '',
+    body: item.body || '',
+    captionDouyin: item.captionDouyin || '',
+    tags: [...(item.tags || [])],
+    savedAt: at,
+  };
+}
+
+function sameCopy(a, b) {
+  return a.title === b.title
+    && (a.titleXhs || '') === (b.titleXhs || '')
+    && (a.body || '') === (b.body || '')
+    && (a.captionDouyin || '') === (b.captionDouyin || '')
+    && JSON.stringify(a.tags || []) === JSON.stringify(b.tags || []);
+}
+
 /* ------------------------------------------------------------------ items */
 
 function createItem(state, payload, meta) {
@@ -132,6 +152,7 @@ function updateItem(state, payload, meta) {
   if (item.status === 'archived') {
     fail('已归档内容不能直接编辑；先恢复到草稿，再继续修改。');
   }
+  const beforeCopy = copyFieldsSnapshot(item, meta.at);
 
   if (payload.title !== undefined) {
     const title = text(payload.title, 120);
@@ -150,7 +171,7 @@ function updateItem(state, payload, meta) {
 
   if (payload.platforms !== undefined) {
     const nextPlatforms = normalizePlatforms(payload.platforms);
-    if (!nextPlatforms.length) fail('至少保留一个目标平台（小红书或抖音）。');
+    if (!nextPlatforms.length) fail('至少保留一个目标平台。');
     for (const old of item.platforms) {
       if (nextPlatforms.includes(old)) continue;
       const target = item.targets[old];
@@ -166,8 +187,30 @@ function updateItem(state, payload, meta) {
     }
     item.platforms = nextPlatforms;
   }
+  if (!sameCopy(beforeCopy, item)) {
+    item.revisions = [...(item.revisions || []), beforeCopy].slice(-20);
+  }
   item.updatedAt = meta.at;
   return { itemId: item.id, item };
+}
+
+function restoreRevision(state, payload, meta) {
+  const item = itemOrThrow(state, payload.id || payload.itemId);
+  if (item.status === 'published' || item.status === 'archived') {
+    fail('已发布/已归档内容是只读的，不能恢复历史文案；请先新建或恢复为草稿。');
+  }
+  if (hasActiveRun(item)) fail('这篇内容有平台正在发布中，发布结束后才能恢复历史文案。');
+  const revision = (item.revisions || []).find((entry) => entry.id === text(payload.revisionId, 80));
+  if (!revision) fail('找不到这个历史版本，请刷新后再试。');
+  const current = copyFieldsSnapshot(item, meta.at);
+  item.revisions = [...(item.revisions || []), current].slice(-20);
+  if (revision.title && revision.title.trim()) item.title = revision.title;
+  item.titleXhs = revision.titleXhs || '';
+  item.body = revision.body || '';
+  item.captionDouyin = revision.captionDouyin || '';
+  item.tags = [...(revision.tags || [])];
+  item.updatedAt = meta.at;
+  return { itemId: item.id, restoredFrom: revision.id, restoredAt: meta.at };
 }
 
 function transitionItem(state, payload, meta) {
@@ -185,7 +228,7 @@ function transitionItem(state, payload, meta) {
     if (item.status !== 'draft') fail(`当前状态「${ITEM_STATUS_LABEL[item.status]}」不能标记为待发布。`);
     if (!item.title.trim()) fail('标记待发布前需要标题。');
     if (!item.body.trim()) fail('标记待发布前需要正文或文案。');
-    if (!item.platforms.length) fail('至少选择一个小红书或抖音平台。');
+    if (!item.platforms.length) fail('至少选择一个发布平台。');
     item.status = 'ready';
     item.updatedAt = meta.at;
     return { event, item: summaryItem(item) };
@@ -779,6 +822,7 @@ function monitorPrompt(state, payload) {
 export const ACTIONS = {
   create_item: createItem,
   update_item: updateItem,
+  restore_revision: restoreRevision,
   transition: transitionItem,
   begin_publish: beginPublish,
   publish_prompt: publishPrompt,

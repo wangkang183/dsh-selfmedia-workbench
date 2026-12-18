@@ -469,12 +469,34 @@ export function normalizeItem(raw) {
     scheduledAt: normalizeDateTime(raw.scheduledAt),
     materials: normalizeMaterials(raw.materials),
     targets,
+    revisions: normalizeRevisions(raw.revisions),
     notes: legacyNotes(raw),
     sample: raw.sample === true,
     createdAt,
     updatedAt: text(raw.updatedAt, 40) || createdAt,
     publishedAt: text(raw.publishedAt, 40) || null,
   };
+}
+
+function normalizeRevisions(value) {
+  const out = [];
+  for (const entry of Array.isArray(value) ? value : []) {
+    if (!entry || typeof entry !== 'object') continue;
+    const title = text(entry.title, 120);
+    const body = multiline(entry.body, 5000);
+    if (!title && !body) continue;
+    out.push({
+      id: text(entry.id, 80) || makeId('rev'),
+      title,
+      titleXhs: text(entry.titleXhs, 40),
+      body,
+      captionDouyin: multiline(entry.captionDouyin, 2000),
+      tags: normalizeTags(entry.tags),
+      savedAt: text(entry.savedAt, 40) || nowIso(),
+    });
+    if (out.length >= 20) break;
+  }
+  return out;
 }
 
 export function activeTargets(item) {
@@ -817,7 +839,7 @@ export function stats(state) {
   }
 
   const queue = [];
-  const platformPublished = { xhs: 0, douyin: 0 };
+  const platformPublished = Object.fromEntries(PLATFORM_IDS.map((id) => [id, 0]));
   let publishedTargets = 0;
   for (const item of state.items || []) {
     for (const target of activeTargets(item)) {

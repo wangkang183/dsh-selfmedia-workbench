@@ -23,7 +23,7 @@ window.__ModuleLoader__.load({
     const T = {
       title: '自媒体工作台',
       sidebar_label: '自媒体工作台（个人版）',
-      subtitle: '小红书和抖音的内容写作、排期与发布',
+      subtitle: '小红书、抖音和脉脉的内容写作、排期与发布',
       team_badge: '个人版',
       sync_ok: '已同步',
       tab_board: '看板',
@@ -81,7 +81,7 @@ window.__ModuleLoader__.load({
       archive_action: '归档',
       restore_action: '从归档恢复',
       monitor_refresh: '从平台刷新数据',
-      monitor_refresh_hint: '会向当前对话发一条只读巡检任务：用 computer use 在小红书/抖音的作品管理页核对状态和实际数字，再回写到下面。',
+      monitor_refresh_hint: '会向当前对话发一条只读巡检任务：用 computer use 在小红书/抖音/脉脉的作品管理页核对状态和实际数字，再回写到下面。',
       monitor_sent: '监控任务已送进当前对话，等待 computer use 在平台页面核实并回写。',
       monitor_nochat: '当前没有可用的对话输入框；请到对话里说「刷新自媒体工作台的平台数据」。',
       monitor_alert_title: '需要关注',
@@ -89,7 +89,7 @@ window.__ModuleLoader__.load({
       monitor_posts_title: '已发布作品',
       monitor_empty_posts: '还没有已发布的平台目标。发布成功并核实后，这里会显示平台状态和数据。',
       monitor_no_metrics: '还没有数据快照。点上方「从平台刷新数据」，让 computer use 只读查看作品管理页。',
-      monitor_metrics_note: '只记录在小红书/抖音页面实际看到的状态和数字，不调用私有接口，不估算；每次刷新会保存一份快照。',
+      monitor_metrics_note: '只记录在平台页面实际看到的状态和数字，不调用私有接口，不估算；每次刷新会保存一份快照。',
       monitor_not_loaded: '监控数据还没加载完成，请稍候刷新。',
       monitor_open: '打开内容',
       monitor_snapshot: '上次数据快照',
@@ -146,13 +146,18 @@ window.__ModuleLoader__.load({
       login_check_sent: '登录检查任务已送进当前对话，等待 computer use 核对后会更新账号状态。',
       login_check_nochat: '当前没有可用的对话输入框；请到对话里说「检查自媒体工作台的账号登录状态」。',
       skill_title: '创作技能',
-      skill_hint: '让当前对话里的智能体加载专业 Skill 帮你改稿或找推广素材；技能只辅助创作，不会自动发布。',
+      skill_hint: '让当前对话里的智能体加载专业 Skill 帮你改稿或找推广素材；技能只辅助创作，不会自动发布。AI 改写前的旧文案会保存在下方的「历史文案版本」。',
       skill_polish_label: '去 AI 味润色',
       skill_polish_hint: '调用 text-polish：去掉套话和机器味，保留事实和观点，按平台语气改写。',
       skill_aitoearn_label: 'AiToEarn 扩写 / 出图',
       skill_aitoearn_hint: '调用 aitoearn：标题角度、扩写、图片/视频素材。需要 DSH 已连接并授权 AiToEarn MCP；未连接时会提示如何授权；消耗积分前会先问你，不会代你发布。',
       skill_sent: '创作技能任务已送进当前对话；等它完成后回到详情查看改动。',
       skill_nochat: '当前没有可用的对话输入框；请到对话里说「对这条内容用 text-polish 润色」。',
+      revisions_title: '历史文案版本',
+      revisions_hint: '用 AI 技能、AI 写文案或手动编辑改过的旧文案会自动保存在这里，最多 20 个；恢复只替换文案，不改平台、素材、排期和状态。',
+      revisions_restore: '恢复这版',
+      restore_revision_confirm: '恢复这个历史版本？当前文案会先保存为一份历史版本，方便再切换回来。',
+      revision_restored: '已恢复历史版本；当前文案已保存为新的历史版本。',
       publish_need_account: '这个平台还没有账号。',
       publish_need_ready: '账号还没有标记为「已登录可用」。请先到账号页确认，再生成发布单。',
       go_accounts: '去账号页',
@@ -205,6 +210,8 @@ window.__ModuleLoader__.load({
       detail_xhs_title: '小红书标题',
       detail_xhs_body: '小红书正文',
       detail_douyin_caption: '抖音文案',
+      detail_maimai_title: '脉脉标题（短标题）',
+      detail_maimai_body: '脉脉动态正文',
       detail_work_title: '工作标题',
       detail_tags: '话题标签',
       detail_platform_no: '未选择',
@@ -1892,6 +1899,7 @@ window.__ModuleLoader__.load({
       const canEdit = item.status !== 'published' && item.status !== 'archived' && !hasActive;
       const hasXhs = (item.platforms || []).includes('xhs');
       const hasDouyin = (item.platforms || []).includes('douyin');
+      const hasMaimai = (item.platforms || []).includes('maimai');
       const partial = publishedCount > 0 && item.status !== 'published';
 
       async function runTransition(event) {
@@ -1906,6 +1914,15 @@ window.__ModuleLoader__.load({
         setLocalError('');
         setLocalBusy('release');
         const result = await props.onRelease(platform);
+        setLocalBusy('');
+        if (result && result.error) setLocalError(result.error);
+      }
+
+      async function restoreTargetRevision(revisionId) {
+        if (busy) return;
+        setLocalError('');
+        setLocalBusy('revision');
+        const result = await props.onRestoreRevision(revisionId);
         setLocalBusy('');
         if (result && result.error) setLocalError(result.error);
       }
@@ -1955,6 +1972,22 @@ window.__ModuleLoader__.load({
       if (hasDouyin && !item.captionDouyin && hasXhs) {
         copySections.push(h('div', { key: 'douyin-alias', className: 'smw-hint', style: { marginTop: 12 } }, '抖音文案沿用正文。'));
       }
+      if (hasMaimai && hasXhs) {
+        copySections.push(h('div', { key: 'maimai-alias', className: 'smw-hint', style: { marginTop: 12 } }, '脉脉动态沿用同一份短标题和正文（标题≤20字、正文≤1000字），可见范围只能是公开。'));
+      } else if (hasMaimai) {
+        copySections.push(h('div', { key: 'maimai', className: 'smw-copy-section' },
+          h('div', { className: 'smw-copy-head' },
+            h('span', null, T.detail_maimai_title),
+            h('span', { className: `smw-copy-count ${charLength(xhsTitle(item)) > 20 ? 'is-danger' : ''}` }, `${charLength(xhsTitle(item))}/20`)),
+          h('p', { className: 'smw-copy-title' }, xhsTitle(item) || '—'),
+          h('div', { className: 'smw-copy-head' },
+            h('span', null, T.detail_maimai_body),
+            h('span', { className: `smw-copy-count ${charLength(item.body) > 1000 ? 'is-danger' : ''}` }, `${charLength(item.body)}/1000`)),
+          item.body
+            ? h('div', { className: `smw-copy-box ${charLength(item.body) > 320 ? 'is-scroll' : ''}` }, item.body)
+            : h('div', { className: 'smw-copy-empty' }, T.detail_empty_body),
+          h('div', { className: 'smw-hint', style: { marginTop: 8 } }, '脉脉社区动态只能公开发布；没有「仅自己可见」选项。')));
+      }
       const copyCard = h('section', { className: 'smw-panel' },
         h('header', { className: 'smw-panel-head' },
           h('h3', { className: 'smw-panel-title' }, T.detail_copy),
@@ -1979,6 +2012,24 @@ window.__ModuleLoader__.load({
             h('div', { className: 'smw-note-card', style: { display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' } },
               h('button', { type: 'button', className: 'smw-btn is-sm', disabled: busy, onClick: () => props.onSkill('aitoearn') }, h(Icon, { name: 'image', size: 13 }), T.skill_aitoearn_label),
               h('span', { className: 'smw-hint' }, T.skill_aitoearn_hint))))
+        : null;
+
+      const revisionRows = (item.revisions || []).slice(-5).reverse();
+      const revisionsCard = revisionRows.length
+        ? h('section', { className: 'smw-panel' },
+          h('header', { className: 'smw-panel-head' },
+            h('h3', { className: 'smw-panel-title' }, T.revisions_title),
+            h('span', { className: 'smw-spacer' }),
+            h('span', { className: 'smw-panel-count' }, `${item.revisions.length} 个历史版本`)),
+          h('div', { className: 'smw-hint', style: { marginBottom: 8 } }, T.revisions_hint),
+          h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+            revisionRows.map((revision) => h('div', { key: revision.id, className: 'smw-note-card', style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
+              h('div', { style: { flex: '1 1 240px', minWidth: 0 } },
+                h('div', { className: 'smw-check-label' }, revision.title || item.title || '未命名'),
+                h('div', { className: 'smw-hint' }, `${relativeTime(revision.savedAt)} · ${Array.from(revision.body || '').slice(0, 80).join('') || '（无正文）'}`)),
+              canEdit
+                ? h('button', { type: 'button', className: 'smw-btn is-ghost is-sm', disabled: busy, onClick: () => restoreTargetRevision(revision.id) }, T.revisions_restore)
+                : null))))
         : null;
 
       const materialsCard = h('section', { className: 'smw-panel' },
@@ -2060,7 +2111,7 @@ window.__ModuleLoader__.load({
           partial ? h('div', { className: 'smw-note-card is-warn', style: { marginTop: 12 } }, h(Icon, { name: 'warn', size: 15 }), h('span', null, T.detail_partial)) : null,
           localError ? h('div', { className: 'smw-form-error', style: { marginTop: 12 } }, localError) : null),
         h('div', { className: 'smw-detail-layout' },
-          h('div', { className: 'smw-detail-main' }, copyCard, skillsCard, materialsCard, notesCard),
+          h('div', { className: 'smw-detail-main' }, copyCard, skillsCard, revisionsCard, materialsCard, notesCard),
           h('aside', { className: 'smw-detail-side' }, targetsCard)),
         h('div', { className: 'smw-pagefoot' }, `内容 id ${item.id} · 创建于 ${fmtDateTime(item.createdAt)} · 最近更新 ${relativeTime(item.updatedAt)}`));
     }
@@ -2297,7 +2348,7 @@ window.__ModuleLoader__.load({
         setImageBusy(true);
         try {
           const result = await apiGenerateImage({
-            prompt: `${prompt}\n\n用途：小红书/抖音内容配图。画面干净，不要出现文字、水印或 logo。`,
+            prompt: `${prompt}\n\n用途：小红书/抖音/脉脉内容配图。画面干净，不要出现文字、水印或 logo。`,
             title: form.title,
             notes: form.notes,
           });
@@ -3031,6 +3082,23 @@ window.__ModuleLoader__.load({
         }
       }
 
+      async function restoreRevision(itemId, revisionId) {
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(T.restore_revision_confirm)) {
+          return { ok: false, cancelled: true };
+        }
+        setBusy('revision');
+        try {
+          const data = await apiAction('restore_revision', { id: itemId, revisionId });
+          applyPayload(data);
+          showToast(T.revision_restored);
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: String((err && err.message) || err) };
+        } finally {
+          setBusy('');
+        }
+      }
+
       async function checkLogin() {
         setBusy('login-check');
         try {
@@ -3156,6 +3224,7 @@ window.__ModuleLoader__.load({
             onPublish: (platform) => openPublishDialog(selected.id, platform),
             onResend: (platform) => resendPrompt(selected.id, platform),
             onRelease: (platform) => releasePublish(selected.id, platform),
+            onRestoreRevision: (revisionId) => restoreRevision(selected.id, revisionId),
             onSkill: (skill) => runSkill(selected.id, skill),
             onToast: (message) => showToast(message),
           })

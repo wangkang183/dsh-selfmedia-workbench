@@ -122,7 +122,17 @@ try {
 
   // Editing copy stays in ready (personal choice); publish validation still applies.
   const edited = actions.runAction('update_item', { id, body: '这是一次个人工作台发布演练。请核对文案。' });
-  assert.equal(edited.state.items.find((item) => item.id === id).status, 'ready');
+  const editedItem = edited.state.items.find((item) => item.id === id);
+  assert.equal(editedItem.status, 'ready');
+  assert.equal(editedItem.revisions.length, 1);
+  assert.equal(editedItem.revisions[0].body, '这是一次个人工作台发布演练。');
+  const restoredRevision = actions.runAction('restore_revision', { id, revisionId: editedItem.revisions[0].id });
+  const restoredItem = restoredRevision.state.items.find((item) => item.id === id);
+  assert.equal(restoredItem.status, 'ready');
+  assert.equal(restoredItem.body, '这是一次个人工作台发布演练。');
+  assert.equal(restoredItem.revisions.length, 2);
+  assert.equal(restoredItem.revisions[1].body, '这是一次个人工作台发布演练。请核对文案。');
+  expectFail(() => actions.runAction('restore_revision', { id, revisionId: 'rev_missing' }), /找不到这个历史版本/);
 
   // Publish guards ----------------------------------------------------------
   expectFail(() => actions.runAction('begin_publish', { id, platform: 'xhs', visibility: 'public' }), /待确认登录/);

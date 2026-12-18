@@ -147,3 +147,9 @@ $node = "<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.
 - **现状**：本会话确实加载了 `text-polish`（技能目录与本地 SKILL.md 均验证可读），`aitoearn` skill 已安装于 DSH 插件目录，但 `cordis_inspect` Tool.listTools 的当前工具列表中没有 `mcp__aitoearn__*`/AiToEarn 工具（全文检索无匹配），说明当前还缺少 MCP 连接/OAuth 授权；界面会明示这一点，按钮发送任务后由智能体引导授权，本次未替用户完成 OAuth，也未消耗积分生成素材。
 - **未接入**：`wechat-article-creator-skill` / `pm-essay-style` 面向公众号长文，`huashu-design` 偏 HTML/设计交付；当前主界面只保留更贴合小红书/抖音/脉脉的 `text-polish` 与 `aitoearn`，其余仍可在对话中单独调用。
 - **验证**：`node --check`、T key/CSS 类核对、`test/core.mjs` 新增 `skill_prompt` 两个技能的 prompt 断言（包含 OAuth/积分/不发布边界，以及已发布只读拒绝），`test/host.mjs`、`test/image.mjs`。版本号 `0.8.0`。
+
+## v0.9.0：文案版本历史与脉脉细节修复
+
+- **历史文案版本**：`update_item` 只要真的改动了 title/titleXhs/body/captionDouyin/tags，就在 `item.revisions` 保存改写前快照（含 savedAt），最多 20 个。新增 `restore_revision` 动作与详情页「历史文案版本」面板（显示最近 5 个、恢复这版）；恢复前也会自动保存当前版本，因此可来回切换。恢复只改文案，不改平台、素材、排期、状态；已发布/归档或发布中的内容不能恢复。旧数据读取时自动补空历史，不改变 `v: 3`。
+- **脉脉显示修复**：此前详情页只拼装小红书/抖音文案区，纯脉脉内容打开会显示「还没有正文」；现在纯脉脉内容会显示脉脉标题和动态正文，和 XHS 同时选中时显示共用短标题和正文的说明。数据统计 `platformPublished` 加入脉脉；stats 工具输出、监控提示与图片生成用途文案不再只写小红书/抖音。
+- **验证**：`test/core.mjs` 新增编辑自动存版本、恢复历史版本、未知版本拒绝、保留当前版本等断言；`test/host.mjs` 与 `test/image.mjs` 仍通过。版本号 `0.9.0`。
