@@ -123,6 +123,7 @@ window.__ModuleLoader__.load({
       tracking_title: '互动追踪',
       dashboard_monitor_title: '数据监控',
       dashboard_monitor_hint: '发布状态、审核提醒和平台数据快照',
+      dashboard_tracking_hint: '每条作品的阅读 / 评论与账号级私信',
       tracking_note: '点「一键刷新数据」会自动读取每条作品的阅读、评论和账号私信；只读页面数字，不修改内容。',
       tracking_refresh_all: '一键刷新数据',
       tracking_sent: '刷新任务已送进当前对话；完成后数据会自动显示在这里。',
@@ -1715,7 +1716,6 @@ window.__ModuleLoader__.load({
         { id: 'content', label: T.tab_content },
         { id: 'publish', label: T.tab_publish },
         { id: 'accounts', label: T.tab_accounts },
-        { id: 'tracking', label: T.tab_tracking },
       ];
       return h('header', { className: 'smw-topbar' },
         h('nav', { className: 'smw-nav', 'aria-label': '工作台视图' },
@@ -3869,6 +3869,17 @@ window.__ModuleLoader__.load({
                 busy,
                 onRefreshMonitor: refreshMonitorData,
                 onOpenItem: openItem,
+              })),
+            h('section', { className: 'smw-dashboard-monitor' },
+              h('div', { className: 'smw-dashboard-monitor-head' },
+                h('h2', { className: 'smw-dashboard-monitor-title' }, T.tracking_title),
+                h('span', { className: 'smw-hint' }, T.dashboard_tracking_hint)),
+              h(TrackingView, {
+                state,
+                stats,
+                busy,
+                onRefreshTracking: refreshTrackingData,
+                onOpenItem: openItem,
               })));
         } else if (tab === 'content') {
           view = h(ContentView, {
@@ -3902,14 +3913,6 @@ window.__ModuleLoader__.load({
             onSetAccountStatus: setAccountStatus,
             onCheckLogin: checkLogin,
           });
-        } else if (tab === 'tracking') {
-          view = h(TrackingView, {
-            state,
-            stats,
-            busy,
-            onRefreshTracking: refreshTrackingData,
-            onOpenItem: openItem,
-          });
         }
       }
 
@@ -3939,11 +3942,6 @@ window.__ModuleLoader__.load({
       const monitorUrgent = monitor
         ? (monitor.alerts || []).filter((alert) => alert.tone === 'danger' || alert.tone === 'warn').length
         : 0;
-      const trackingPosts = monitor ? (monitor.posts || []) : [];
-      const trackingViews = trackingPosts.reduce((sum, post) => sum + (post.metrics && typeof post.metrics.views === 'number' ? post.metrics.views : 0), 0);
-      const trackingComments = trackingPosts.reduce((sum, post) => sum + (post.metrics && typeof post.metrics.comments === 'number' ? post.metrics.comments : 0), 0);
-      const trackingInboxCaptured = monitor && monitor.inboxTotals ? (monitor.inboxTotals.captured || 0) : 0;
-      const trackingUnread = monitor && monitor.inboxTotals ? (monitor.inboxTotals.unread || 0) : 0;
       const pageHeads = {
         board: {
           title: T.tab_board,
@@ -3952,12 +3950,6 @@ window.__ModuleLoader__.load({
         content: { title: T.tab_content, sub: `共 ${activeItems.length} 条内容 · ${counts.draft} 条草稿 · ${counts.ready} 条待发布 · ${counts.publishing} 条发布中 · ${counts.published} 篇已发布` },
         publish: { title: T.tab_publish, sub: `${waiting} 个目标执行中 · ${attention} 个需处理 · ${idleTargets} 个待生成发布单 · ${doneTargets} 个已发布` },
         accounts: { title: T.tab_accounts, sub: `${state.accounts.length} 个账号 · ${readyAccounts} 个已登录可用 · ${state.accounts.length - readyAccounts} 个待确认` },
-        tracking: {
-          title: T.tracking_title,
-          sub: monitor
-            ? `${trackingPosts.length} 条已发布 · 累计阅读 ${trackingViews.toLocaleString('zh-CN')} · 累计评论 ${trackingComments.toLocaleString('zh-CN')} · 账号未读私信 ${trackingInboxCaptured ? trackingUnread : '—'}`
-            : '每条作品的阅读/评论与账号级私信',
-        },
       };
       const pageHead = pageHeads[tab] || pageHeads.board;
       const showFlow = !subpage && tab === 'board';

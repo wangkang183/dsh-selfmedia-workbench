@@ -207,3 +207,10 @@ $node = "<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.
 - `board` 分支改为 `BoardView`（四步流程 + 四列内容看板）下方直接渲染 `MonitorView`（发布状态、审核提醒、数据快照、从平台刷新数据）；用包装区块 `.smw-dashboard-monitor` 和标题「数据监控」分隔。看板 PageHead 副标题同时汇总已发布目标、审核中、需关注和最近同步时间。
 - `monitor` 的独立导航项、`tab === 'monitor'` 渲染分支和 `pageHeads.monitor` 删除；`MonitorView` 的刷新逻辑和数据处理不变。旧「数据」页里的一切内容现在都在看板下半部分。
 - 验证：`node --check client.js`、三套测试、ESLint、T key/CSS 类审计通过。版本号 `0.15.0`。
+
+## v0.16.0：把「追踪」也融合进「看板」
+
+- 顶部导航再去掉独立的「追踪」页签，现为 **看板 / 内容 / 发布 / 账号** 四个。
+- `board` 分支在看板、数据监控之后继续渲染 `TrackingView`（四个汇总数字、每条作品阅读/评论、账号私信快照、一键刷新数据），并加「互动追踪」分区标题。
+- `tracking` 的独立导航项、`tab === 'tracking'` 渲染分支和 `pageHeads.tracking` 删除；`refreshTrackingData`、`tracking_prompt`、`smw_monitor_report`、`smw_inbox_report` 等后端逻辑不变。旧数据无需迁移。
+- 验证：`node --check client.js`、三套测试、ESLint、T key/CSS 类审计通过。版本号 `0.16.0`。
