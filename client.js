@@ -203,7 +203,7 @@ window.__ModuleLoader__.load({
       publish_begin: '生成发布单',
       publish_retry: '重新生成',
       publish_resend: '送进对话',
-      publish_copied: '发布单已复制；请粘贴到对话里执行。',
+      publish_copied: '任务已复制到剪贴板；请粘贴到当前对话里执行。',
       publish_sent: '发布单已送进当前对话，等待 computer use 执行。',
       publish_nochat: '发布单已生成，但当前没有可用输入框；请到「发布」页复制发布单。',
       publish_dialog: '生成发布单',
@@ -3501,6 +3501,12 @@ window.__ModuleLoader__.load({
       }
 
       async function sendPromptToChat(prompt) {
+        try {
+          if (typeof props.dispatchToConversation === 'function') {
+            const sent = await props.dispatchToConversation(prompt);
+            if (sent) return { sent: true };
+          }
+        } catch (err) { /* fall back to the legacy input actions/clipboard */ }
         const original = String(inputDraft || '');
         const existing = original.trim();
         const merged = existing ? `${original.replace(/\s+$/, '')}\n\n${prompt}` : prompt;
@@ -3994,6 +4000,29 @@ window.__ModuleLoader__.load({
 
     /* ------------------------------------------------------------- mounting */
 
+    async function dispatchToConversation(ctx, text) {
+      try {
+        const uiSession = typeof ctx.get === 'function' ? ctx.get('uiSession') : null;
+        const source = uiSession && uiSession.adapter && uiSession.adapter.current;
+        const binding = source && typeof source.getSnapshot === 'function' ? source.getSnapshot() : null;
+        if (!binding || !binding.key) return false;
+        const sessions = typeof ctx.get === 'function' ? ctx.get('sessions') : null;
+        const scoped = (sessions && typeof sessions.scope === 'function' ? sessions.scope(binding.key) : null) || binding.ctx;
+        let conversation = null;
+        for (const candidate of [scoped, binding.ctx]) {
+          if (!candidate || typeof candidate.get !== 'function') continue;
+          const service = candidate.get('conversation');
+          if (service && typeof service.send === 'function') { conversation = service; break; }
+        }
+        if (!conversation || typeof conversation.send !== 'function') return false;
+        await conversation.send(String(text));
+        return true;
+      } catch (err) {
+        try { console.warn('[selfmedia-workbench] direct conversation send unavailable', err); } catch (err2) { /* no console */ }
+        return false;
+      }
+    }
+
     function attempt(label, fn) {
       try {
         fn();
@@ -4004,10 +4033,14 @@ window.__ModuleLoader__.load({
 
     function apply(ctx) {
       // Full page in the main column, opened from the left sidebar panel list.
+      const HostedApp = (slotProps) => h(App, {
+        ...slotProps,
+        dispatchToConversation: (text) => dispatchToConversation(ctx, text),
+      });
       attempt('main-panel', () => ctx.slots.inject('main', () => ctx.slots.register({
         name: 'main',
         key: PANEL_ID,
-      }, App)));
+      }, HostedApp)));
       // Left navigation entry beside the other workspace panels.
       attempt('sidebar-entry', () => ctx.effect(() => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
         name: 'sidebar.panellist',

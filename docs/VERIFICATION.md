@@ -193,3 +193,10 @@ $node = "<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.
 - **界面减负**：移除追踪页大段说明、每行评论率/较上次变化/状态标签/来源备注；作品行只留平台、标题、账号、更新时间、阅读、评论（有作品专属私信时才显示第三格）。账号私信卡只留未读、今日新增、会话总数、同步时间。完整数据口径折叠到页底 `<details>数据口径说明`（默认收起）。
 - **保留数据能力**：仍保存完整 `metrics`（含 messages）/`metricsHistory` 和账号 `inbox`/`inboxHistory`，只是界面不把所有明细铺出来；旧的「数据」页监控刷新不变。
 - **验证**：`test/core.mjs` 新增 `tracking_prompt` 含 `smw_monitor_report`、`smw_inbox_report` 和「一键刷新数据」断言；三套测试、ESLint、T key/CSS 审计通过。版本号 `0.14.0`。
+
+## v0.14.1：修复工作台按钮只能复制到剪贴板
+
+- **根因**：工作台注册在 root-scoped `main` 槽，拿不到会话作用域的 `inputActions`，所以所有「送进当前对话」的按钮一直走 clipboard fallback，提示「发布单已复制；请粘贴到对话里执行。」。
+- **修复**：客户端 `apply(ctx)` 现在给 App 传入 `dispatchToConversation`：通过 `ctx.get('uiSession').adapter.current.getSnapshot()` 取得当前 main session，再用 `ctx.get('sessions').scope(id).get('conversation').send(text)`（回退 `binding.ctx`）直接提交 prompt；失败时才走旧 inputActions/clipboard 回退。不需要切换页面或覆盖当前草稿。
+- **文案**：复制回退提示改成通用的「任务已复制到剪贴板；请粘贴到当前对话里执行。」，不再对追踪/监控任务误称「发布单」。
+- 构建时验证：`node --check client.js`、三套测试、ESLint、T key/CSS 审计。版本号 `0.14.1`。
