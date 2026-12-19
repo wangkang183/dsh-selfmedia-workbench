@@ -180,9 +180,21 @@ function listResource(args) {
     } else {
       for (const post of m.posts) {
         const metricsText = post.metrics
-          ? `浏览=${post.metrics.views ?? '—'} 点赞=${post.metrics.likes ?? '—'} 评论=${post.metrics.comments ?? '—'} 收藏=${post.metrics.favorites ?? '—'} 分享=${post.metrics.shares ?? '—'} 涨粉=${post.metrics.followers ?? '—'}（${post.metrics.capturedAt || '时间未知'}）`
+          ? `浏览=${post.metrics.views ?? '—'} 评论=${post.metrics.comments ?? '—'} 点赞=${post.metrics.likes ?? '—'} 收藏=${post.metrics.favorites ?? '—'} 分享=${post.metrics.shares ?? '—'} 涨粉=${post.metrics.followers ?? '—'} 作品私信=${post.metrics.messages ?? '—'}（${post.metrics.capturedAt || '时间未知'}）`
           : '数据=未拉取';
         lines.push(`- [${platformName(post.platform)}] 《${soft(post.title, 60)}》 | 平台状态=${post.moderationLabel}${post.moderationNote ? `（${post.moderationNote}）` : ''} | 页面检查=${post.checkedAt || '从未'} | ${metricsText} | id=${post.itemId}`);
+      }
+    }
+    lines.push('', `账号级私信（未读 ${m.inboxTotals?.unread ?? 0} | 今日新增 ${m.inboxTotals?.newToday ?? 0} | 已获取 ${m.inboxTotals?.captured ?? 0} 个账号；最近私信同步 ${m.latestInboxCapture || '从未'}）：`);
+    if (!m.inboxes || !m.inboxes.length) {
+      lines.push('- 还没有账号');
+    } else {
+      for (const row of m.inboxes) {
+        const inbox = row.inbox;
+        const inboxText = inbox
+          ? `未读=${inbox.unread ?? '—'} 今日新增=${inbox.newToday ?? '—'} 会话总数=${inbox.conversations ?? '—'}（${inbox.capturedAt || '时间未知'}）`
+          : '私信=未拉取';
+        lines.push(`- [${platformName(row.platform)}] ${soft(row.accountName, 50)}（${ACCOUNT_STATUS_LABEL[row.status] || row.status}） | ${inboxText} | accountId=${row.accountId}`);
       }
     }
     return lines.join('\n');
@@ -417,7 +429,7 @@ export function createTools() {
     },
     {
       name: 'smw_monitor_report',
-      description: '回写 computer use 在平台页面实际看到的发布状态和数据：只用于已经发布成功的目标。state 可写 reviewing（审核中）、live（公开已发布）、private（私密已发布）、rejected（未通过）、removed（已删除/下架）、unknown；metrics 只填页面实际显示的数字，看不到的字段不要传，不要估算。每次更新会保存一份数据快照（最多 30 条），用于计算较上次的变化。',
+      description: '回写 computer use 在平台页面实际看到的发布状态和每条作品的数据：只用于已经发布成功的目标。state 可写 reviewing（审核中）、live（公开已发布）、private（私密已发布）、rejected（未通过）、removed（已删除/下架）、unknown；metrics 只填页面实际显示的数字，看不到的字段不要传，不要估算。views 阅读/浏览量、comments 评论量、messages 仅当页面把私信/咨询数明确归属到该作品时才填；账号级私信总数请另用 smw_inbox_report。每次更新保存一份数据快照（最多 30 条），用于计算较上次的变化。',
       parameters: parameters({
         id: { type: 'string', description: '内容 id。' },
         platform: { type: 'string', enum: PLATFORM_IDS, description: 'xhs、douyin 或 maimai。' },
@@ -433,6 +445,7 @@ export function createTools() {
             favorites: { type: 'number', minimum: 0, description: '收藏数。' },
             shares: { type: 'number', minimum: 0, description: '分享数。' },
             followers: { type: 'number', minimum: 0, description: '涨粉数（如果页面可见）。' },
+            messages: { type: 'number', minimum: 0, description: '该作品专属的私信/咨询数；仅当页面明确按作品展示时才填，账号级私信总数不要填这里。' },
             note: { type: 'string', description: '数据口径备注。' },
           },
           additionalProperties: false,
@@ -447,10 +460,43 @@ export function createTools() {
         const item = findItem(state, result.itemId);
         const parts = [`已记录《${item.title}》的${platformName(result.platform)}监控：平台状态=${result.moderationLabel}`];
         if (result.metrics) {
-          parts.push(`指标：浏览 ${result.metrics.views ?? '—'}，点赞 ${result.metrics.likes ?? '—'}，评论 ${result.metrics.comments ?? '—'}，收藏 ${result.metrics.favorites ?? '—'}，分享 ${result.metrics.shares ?? '—'}，涨粉 ${result.metrics.followers ?? '—'}（快照 ${result.metrics.capturedAt}）`);
+          parts.push(`指标：浏览 ${result.metrics.views ?? '—'}，评论 ${result.metrics.comments ?? '—'}，点赞 ${result.metrics.likes ?? '—'}，收藏 ${result.metrics.favorites ?? '—'}，分享 ${result.metrics.shares ?? '—'}，涨粉 ${result.metrics.followers ?? '—'}，作品私信 ${result.metrics.messages ?? '—'}（快照 ${result.metrics.capturedAt}）`);
         } else {
           parts.push('本次未更新数据指标');
         }
+        return parts.join('；');
+      },
+    },
+    {
+      name: 'smw_inbox_report',
+      description: '回写 computer use 在平台消息/私信中心页面实际看到的账号级私信数据：只读数量，不读取聊天内容，不发消息/不回复/不标记已读。metrics 只填页面实际显示的数字：unread（未读私信/会话数）、newToday（今日新增，仅页面明确标注时）、conversations（会话总数，仅页面可见时）；看不到的字段不要传，不要估算。每次保存一份私信快照（最多保留 30 条），与每条作品的阅读/评论数据分开。',
+      parameters: parameters({
+        accountId: { type: 'string', description: '账号 id；先用 smw_list resource=accounts 获取。' },
+        metrics: {
+          type: 'object',
+          description: '页面实际可见的账号级私信数字；至少一个。',
+          properties: {
+            unread: { type: 'number', minimum: 0, description: '未读私信/未读会话数。' },
+            newToday: { type: 'number', minimum: 0, description: '今日新增私信/会话数；仅页面明确标注“今日”时填写。' },
+            conversations: { type: 'number', minimum: 0, description: '会话总数；仅页面明确显示时填写。' },
+            note: { type: 'string', description: '数据来源或口径备注，例如“消息页显示；未进入会话”。' },
+          },
+          additionalProperties: false,
+        },
+        evidence: { type: 'string', description: '截图本地路径或其他可核对的证据。' },
+        actor: actorProp(),
+      }, ['accountId', 'metrics']),
+      output: textOutput(),
+      execute: async (args, exec) => {
+        if (exec?.signal?.throwIfAborted) exec.signal.throwIfAborted();
+        const { result } = runAction('inbox_report', args || {}, { actor: args?.actor });
+        const inbox = result.inbox;
+        const parts = [
+          `已记录账号「${result.accountName}」的账号级私信数据`,
+          `未读 ${inbox.unread ?? '—'}，今日新增 ${inbox.newToday ?? '—'}，会话总数 ${inbox.conversations ?? '—'}`,
+          `快照 ${inbox.capturedAt}`,
+        ];
+        if (inbox.note) parts.push(`口径：${inbox.note}`);
         return parts.join('；');
       },
     },

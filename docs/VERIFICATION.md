@@ -178,3 +178,11 @@ $node = "<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.
   - `settings.js` provider 取值增加 `aliyun` / `zhipu` / `siliconflow`，与 `volcengine` / `openai` 并存；旧数据无 provider 时按域名推断。
   - 渠道适配：百炼 Qwen-Image OpenAI 兼容请求（`response_format:url`、`watermark`、`auto`/WxH 尺寸）；智谱 GLM-Image（不带 `n`/`response_format`，GLM/CogView 尺寸校验）；硅基流动（`image_size`、`images[].url` 响应、`X-Enable-Watermark:0/1`）；OpenAI/自定义走通用 Images 请求。`test/image.mjs` 覆盖四方请求/响应断言及旧设置推断。
 - **验证**：`test/image.mjs`、`test/host.mjs`、`test/core.mjs` 通过；客户端 T key/CSS 类审计无缺失，ESLint 通过。版本号 `0.12.0`。
+
+## v0.13.0：每条作品的阅读/评论与账号级私信追踪
+
+- **顶部「追踪」页**（第六个页签）：每条已发布平台目标一行，显示 `views`、`comments`、评论率、较上次变化和快照时间；另显示「作品内私信」`messages`（仅当平台页面明确归属到该作品时）。下方「私信数据（账号级）」按账号显示未读 `unread`、今日新增 `newToday`、会话总数 `conversations` 及变化。
+- **数据模型**：`METRIC_KEYS` 增加 `messages`；新增 `INBOX_KEYS = ['unread','newToday','conversations']`；账号新增可选 `inbox` / `inboxHistory`（最多 30 条）；`monitorOverview` 返回 `inboxes`、`inboxTotals`、`latestInboxCapture`，平台 totals 增加 messages。旧数据无需迁移版本号（仍 `v: 3`），读取时自动规范化。
+- **动作与工具**：新增 `inbox_report` / `inbox_prompt` 动作与 `smw_inbox_report` 工具（工具数 12）。`monitor_prompt` 现在解释 views/comments 和作品归属的 messages，并说明账号级私信不要塞到单条作品。`inbox_prompt` 明确：只读消息中心页面数字，**不打开聊天、不读取内容、不发送/回复/删除/标记已读**，只填页面显示的字段，账号级数据不拆到作品。`smw_list resource=monitor` 输出作品私信与账号私信两部分。
+- **UI**：新增 `TrackingView`（重用了四张统计卡样式）：两个刷新按钮「刷新阅读与评论」（`monitor_prompt`）和「刷新私信数据」（`inbox_prompt`，提示送到当前对话）；顶部 PageHead 显示汇总；账号级私信卡；无数据、空状态、加载/错误提示。新增 T keys 与 `smw-track-*`/`smw-inbox-*` CSS。
+- **验证**：`test/core.mjs` 增加 messages 指标、inbox_report 两次快照/增量/校验、inbox_prompt 只读与账号隔离、12 个工具及 `smw_inbox_report` 执行断言；`test/host.mjs` 工具数 12 和系统提示包含 `smw_inbox_report`；`test/image.mjs` 通过。ESLint 和 T key/CSS 类审计通过。版本号 `0.13.0`。

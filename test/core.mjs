@@ -259,6 +259,43 @@ try {
   assert.match(monitorPromptText, /smw_monitor_report/);
   assert.match(monitorPromptText, /个人版发布演练/);
   assert.match(monitorPromptText, /只读/);
+  assert.match(monitorPromptText, /messages/);
+  expectFail(() => actions.runAction('monitor_report', { id, platform: 'xhs', metrics: { messages: -1 } }), /非负数字/);
+  const metWithMessages = actions.runAction('monitor_report', { id, platform: 'xhs', metrics: { views: 180, comments: 3, messages: 2 } });
+  assert.equal(metWithMessages.result.metrics.messages, 2);
+
+  // Account-level inbox tracking is separate from per-post metrics ----------
+  const inbox1 = actions.runAction('inbox_report', {
+    accountId: xhsAccount.id,
+    metrics: { unread: 3, newToday: 2, conversations: 10, note: '消息页只读数量' },
+  });
+  assert.equal(inbox1.result.inbox.unread, 3);
+  assert.equal(inbox1.result.inbox.newToday, 2);
+  const inbox2 = actions.runAction('inbox_report', {
+    accountId: xhsAccount.id,
+    metrics: { unread: 1, newToday: 4, conversations: 11 },
+  });
+  assert.equal(inbox2.result.inbox.conversations, 11);
+  const inboxState = store.loadState();
+  assert.equal(inboxState.accounts.find((account) => account.id === xhsAccount.id).inboxHistory.length, 2);
+  const inboxSummary = store.monitorOverview(inboxState);
+  const xhsInbox = inboxSummary.inboxes.find((row) => row.accountId === xhsAccount.id);
+  assert.equal(xhsInbox.inbox.unread, 1);
+  assert.equal(xhsInbox.deltas.unread, -2);
+  assert.equal(xhsInbox.deltas.newToday, 2);
+  assert.ok(inboxSummary.inboxTotals.captured >= 1);
+  assert.ok(inboxSummary.inboxTotals.unread >= 1);
+  assert.ok(inboxSummary.latestInboxCapture);
+  expectFail(() => actions.runAction('inbox_report', { accountId: 'acc_missing', metrics: { unread: 1 } }), /找不到这个账号/);
+  expectFail(() => actions.runAction('inbox_report', { accountId: xhsAccount.id, metrics: {} }), /至少要有一个数值/);
+  expectFail(() => actions.runAction('inbox_report', { accountId: xhsAccount.id, metrics: { unread: -1 } }), /非负数字/);
+  const inboxPromptText = actions.runAction('inbox_prompt', {}).result.prompt;
+  assert.match(inboxPromptText, /smw_inbox_report/);
+  assert.match(inboxPromptText, /不要打开具体聊天/);
+  assert.match(inboxPromptText, new RegExp(`accountId=${xhsAccount.id}`));
+  const xhsInboxPrompt = actions.runAction('inbox_prompt', { platform: 'xhs' }).result.prompt;
+  assert.match(xhsInboxPrompt, /小红书/);
+  assert.doesNotMatch(xhsInboxPrompt, /抖音账号/);
 
   // Accounts, no team -------------------------------------------------------
   const addedAccount = actions.runAction('account_add', {
@@ -303,7 +340,7 @@ try {
 
   // Tool table and one end-to-end read --------------------------------------
   const defs = tools.createTools();
-  assert.equal(defs.length, 11);
+  assert.equal(defs.length, 12);
   assert.deepEqual(defs.map((def) => def.name).sort(), [
     'smw_account_add',
     'smw_account_update',
@@ -311,6 +348,7 @@ try {
     'smw_clear_samples',
     'smw_create',
     'smw_get',
+    'smw_inbox_report',
     'smw_list',
     'smw_monitor_report',
     'smw_publish_report',
@@ -324,6 +362,14 @@ try {
   const monitorListText = await defs.find((def) => def.name === 'smw_list').execute({ resource: 'monitor' }, { signal: { throwIfAborted() {} } });
   assert.match(monitorListText, /发布数据监控/);
   assert.match(monitorListText, /个人版发布演练/);
+  assert.match(monitorListText, /作品私信=/);
+  assert.match(monitorListText, /账号级私信/);
+  const inboxToolText = await defs.find((def) => def.name === 'smw_inbox_report').execute({
+    accountId: xhsAccount.id,
+    metrics: { unread: 5, newToday: 1, conversations: 12, note: '消息页只读' },
+  }, { signal: { throwIfAborted() {} } });
+  assert.match(inboxToolText, /账号级私信数据/);
+  assert.match(inboxToolText, /未读 5/);
   const createdByTool = await defs.find((def) => def.name === 'smw_create').execute({ title: '工具创建', body: '正文' }, { signal: { throwIfAborted() {} } });
   assert.match(createdByTool, /已创建内容/);
   assert.match(createdByTool, /草稿/);

@@ -73,7 +73,8 @@ export const MODERATION_LABEL = {
   removed: '已删除/下架',
 };
 
-export const METRIC_KEYS = ['views', 'likes', 'comments', 'favorites', 'shares', 'followers'];
+export const METRIC_KEYS = ['views', 'likes', 'comments', 'favorites', 'shares', 'followers', 'messages'];
+export const INBOX_KEYS = ['unread', 'newToday', 'conversations'];
 
 export const ACCOUNT_STATUSES = ['pending', 'ready', 'expired'];
 
@@ -256,6 +257,7 @@ function normalizeAccount(raw) {
   const platform = PLATFORM_IDS.includes(raw.platform) ? raw.platform : null;
   if (!platform) return null;
   const name = text(raw.name, 60) || `${PLATFORMS[platform].name}账号`;
+  const inbox = normalizeInboxSnapshot(raw.inbox);
   return {
     id: text(raw.id, 80) || makeId('acc'),
     platform,
@@ -265,6 +267,8 @@ function normalizeAccount(raw) {
     defaultVisibility: normalizeVisibility(platform, raw.defaultVisibility, 'private'),
     profileUrl: safeHttpUrl(raw.profileUrl, 500) || PLATFORMS[platform].creatorUrl,
     note: text(raw.note, 400),
+    inbox,
+    inboxHistory: normalizeInboxHistory(raw.inboxHistory, inbox),
     statusUpdatedAt: text(raw.statusUpdatedAt, 40) || nowIso(),
     createdAt: text(raw.createdAt, 40) || nowIso(),
     updatedAt: text(raw.updatedAt, 40) || nowIso(),
@@ -365,6 +369,39 @@ function normalizeMetrics(raw, fallbackAt = null) {
     capturedAt: text(raw.capturedAt, 40) || fallbackAt,
     note: text(raw.note, 300),
   };
+}
+
+function normalizeInboxSnapshot(raw, fallbackAt = null) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  let hasNumber = false;
+  for (const key of INBOX_KEYS) {
+    const value = normalizedMetricValue(raw[key]);
+    out[key] = value;
+    if (value !== null) hasNumber = true;
+  }
+  if (!hasNumber) return null;
+  return {
+    ...out,
+    capturedAt: text(raw.capturedAt, 40) || fallbackAt,
+    note: text(raw.note, 300),
+    evidence: text(raw.evidence, 1000),
+  };
+}
+
+function normalizeInboxHistory(raw, latest = null) {
+  const out = [];
+  for (const entry of Array.isArray(raw) ? raw : []) {
+    const snapshot = normalizeInboxSnapshot(entry);
+    if (snapshot && !out.some((row) => row.capturedAt === snapshot.capturedAt && JSON.stringify(row) === JSON.stringify(snapshot))) {
+      out.push(snapshot);
+    }
+    if (out.length >= 30) break;
+  }
+  if (latest && !out.some((row) => row.capturedAt === latest.capturedAt && JSON.stringify(row) === JSON.stringify(latest))) {
+    out.push(latest);
+  }
+  return out.slice(-30);
 }
 
 function normalizeModeration(raw) {
@@ -882,7 +919,7 @@ export function monitorOverview(state, nowMs = Date.now()) {
     platforms[id] = {
       published: 0, reviewing: 0, live: 0, private: 0, rejected: 0, removed: 0, unknown: 0,
       captured: 0, fresh: 0, missing: 0,
-      totals: { views: 0, likes: 0, comments: 0, favorites: 0, shares: 0, followers: 0 },
+      totals: { views: 0, likes: 0, comments: 0, favorites: 0, shares: 0, followers: 0, messages: 0 },
     };
   }
   const posts = [];
@@ -900,7 +937,7 @@ export function monitorOverview(state, nowMs = Date.now()) {
       const ps = platforms[target.platform] || (platforms[target.platform] = {
         published: 0, reviewing: 0, live: 0, private: 0, rejected: 0, removed: 0, unknown: 0,
         captured: 0, fresh: 0, missing: 0,
-        totals: { views: 0, likes: 0, comments: 0, favorites: 0, shares: 0, followers: 0 },
+        totals: { views: 0, likes: 0, comments: 0, favorites: 0, shares: 0, followers: 0, messages: 0 },
       });
       const mod = target.moderation || { state: 'unknown', note: '', checkedAt: null, evidence: '' };
       const mstate = MODERATION_STATES.includes(mod.state) ? mod.state : 'unknown';
@@ -1010,6 +1047,9 @@ export function monitorOverview(state, nowMs = Date.now()) {
     }
   }
 
+  const inboxes = [];
+  const inboxTotals = { unread: 0, newToday: 0, conversations: 0, captured: 0, fresh: 0, missing: 0 };
+  let latestInboxCapture = null;
   for (const account of state.accounts || []) {
     if (account.status !== 'ready') {
       alerts.push({
@@ -1021,6 +1061,39 @@ export function monitorOverview(state, nowMs = Date.now()) {
         text: `${PLATFORMS[account.platform]?.name || account.platform}账号「${account.name}」${ACCOUNT_STATUS_LABEL[account.status] || account.status}`,
       });
     }
+    const inbox = account.inbox || null;
+    const history = Array.isArray(account.inboxHistory) ? account.inboxHistory : [];
+    const previous = inbox && history.length >= 2 ? history[history.length - 2] : null;
+    const deltas = {};
+    let fresh = false;
+    if (inbox) {
+      inboxTotals.captured += 1;
+      const age = inbox.capturedAt ? nowMs - Date.parse(inbox.capturedAt) : Infinity;
+      fresh = Number.isFinite(age) && age <= STALE_METRICS_MS;
+      if (fresh) inboxTotals.fresh += 1;
+      for (const key of INBOX_KEYS) {
+        if (typeof inbox[key] === 'number') inboxTotals[key] += inbox[key];
+        if (previous && typeof inbox[key] === 'number' && typeof previous[key] === 'number') {
+          deltas[key] = inbox[key] - previous[key];
+        }
+      }
+      considerTime(inbox.capturedAt);
+      if (inbox.capturedAt && (!latestInboxCapture || String(inbox.capturedAt) > String(latestInboxCapture))) {
+        latestInboxCapture = String(inbox.capturedAt);
+      }
+    } else {
+      inboxTotals.missing += 1;
+    }
+    inboxes.push({
+      accountId: account.id,
+      accountName: account.name,
+      platform: account.platform,
+      status: account.status,
+      inbox: inbox ? { ...inbox } : null,
+      previous: previous ? { ...previous } : null,
+      deltas,
+      fresh,
+    });
   }
 
   const order = { danger: 0, warn: 1, info: 2 };
@@ -1035,6 +1108,9 @@ export function monitorOverview(state, nowMs = Date.now()) {
     missingMetrics,
     freshMetrics,
     latestCapture,
+    latestInboxCapture,
+    inboxes,
+    inboxTotals,
     platforms,
     posts,
     alerts,

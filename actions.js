@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs';
 import {
   ACCOUNT_STATUSES,
   ACCOUNT_STATUS_LABEL,
+  INBOX_KEYS,
   ITEM_STATUS_LABEL,
   METRIC_KEYS,
   MODERATION_LABEL,
@@ -764,7 +765,7 @@ function monitorReport(state, payload, meta) {
       snapshot[key] = Math.round(number);
       count += 1;
     }
-    if (!count) fail('metrics 里至少要有一个数值，例如 views、likes、comments、favorites、shares 或 followers。');
+    if (!count) fail('metrics 里至少要有一个数值，例如 views、likes、comments、favorites、shares、followers 或 messages。');
     target.metrics = snapshot;
     target.metricsHistory = [...(target.metricsHistory || []), snapshot].slice(-30);
   }
@@ -775,6 +776,67 @@ function monitorReport(state, payload, meta) {
     moderationState: target.moderation ? target.moderation.state : 'unknown',
     moderationLabel: MODERATION_LABEL[target.moderation ? target.moderation.state : 'unknown'] || '未知',
     metrics: target.metrics || null,
+  };
+}
+
+function inboxReport(state, payload, meta) {
+  const accountId = String(payload.accountId || payload.account || '').trim();
+  const account = (state.accounts || []).find((row) => row.id === accountId);
+  if (!account) fail('找不到这个账号；请先用 smw_list resource=accounts 获取 accountId。');
+  if (!payload.metrics || typeof payload.metrics !== 'object' || Array.isArray(payload.metrics)) {
+    fail('请传 metrics 对象，里面至少放一个页面实际看到的私信数字：unread、newToday 或 conversations。');
+  }
+  const snapshot = {
+    capturedAt: meta.at,
+    unread: null,
+    newToday: null,
+    conversations: null,
+    note: text(payload.metrics.note !== undefined ? payload.metrics.note : payload.note, 300),
+    evidence: text(payload.evidence, 1000),
+  };
+  let count = 0;
+  for (const key of INBOX_KEYS) {
+    const value = payload.metrics[key];
+    if (value === undefined || value === null || value === '') continue;
+    const number = Number(value);
+    if (!Number.isFinite(number) || number < 0) fail(`私信指标 ${key} 必须是非负数字。`);
+    snapshot[key] = Math.round(number);
+    count += 1;
+  }
+  if (!count) fail('metrics 里至少要有一个数值：unread、newToday 或 conversations；只填页面实际看到的，不要估算。');
+  account.inbox = snapshot;
+  account.inboxHistory = [...(account.inboxHistory || []), snapshot].slice(-30);
+  return { accountId: account.id, platform: account.platform, accountName: account.name, inbox: snapshot };
+}
+
+function inboxPrompt(state, payload) {
+  const platformFilter = payload.platform ? platformOrThrow(payload.platform) : null;
+  const accounts = (state.accounts || []).filter((account) => account.status === 'ready' && (!platformFilter || account.platform === platformFilter));
+  if (!accounts.length) fail('还没有「已登录可用」的账号；请先到账号页确认登录状态。');
+  const rows = accounts.map((account) => {
+    const inbox = account.inbox || null;
+    const previous = inbox
+      ? `上次私信快照=${inbox.capturedAt || '时间未知'}（未读 ${inbox.unread ?? '—'} / 今日新增 ${inbox.newToday ?? '—'} / 会话总数 ${inbox.conversations ?? '—'}）`
+      : '上次私信快照=从未';
+    return [
+      `- ${PLATFORMS[account.platform].name}账号「${account.name}」`,
+      `  accountId=${account.id} | platform=${account.platform} | ${previous}`,
+    ].join('\n');
+  });
+  return {
+    prompt: [
+      '【自媒体工作台 · 私信数据巡检】',
+      '请只读查看下面这些账号的私信/消息中心页面，读取页面显示的数量。不要打开具体聊天、不要读取私信内容，也不要发送、回复、删除、拉黑或标记已读。使用 DSH 内置 computer use（cua_run_code）操作桌面上的 Chrome/Edge。',
+      '',
+      ...rows,
+      '',
+      '要做的事：',
+      '1. 依次打开各平台的消息/私信入口（小红书：创作服务平台或主站的消息/私信入口；抖音：创作者中心或抖音网页的消息/私信入口；脉脉：社区顶部「聊天」）。只停留在消息列表/通知数量页面。如果登录失效、出现验证码、风控页或页面无法识别，就停下说明卡在哪一步，不要绕过，不要输入或询问密码/验证码，也不要改用私有 API 或外部脚本。',
+      '2. 只读取页面实际显示的数字：unread（未读消息/未读会话数）、newToday（今日新增私信/会话，只有页面明确标注“今日”时才填）、conversations（会话总数，只有页面明确看到才填）。看不到或显示“—”的字段留空，不要点开聊天、不要估算。',
+      '3. 对每个账号调用 smw_inbox_report：{ accountId, metrics: { unread?, newToday?, conversations?, note }, evidence? }。只有至少一个页面数字时才调用；note 写清页面来源和口径（例如“消息页显示未读 3；不进入会话”）。',
+      '4. 这些是账号级私信数量；不要把它们拆到某一条作品。若某作品页面明确展示了属于该作品的私信/咨询数量，请在常规发布监控中用 smw_monitor_report 的 messages 字段单独记录。',
+      '5. 最后用一两句话汇报每个账号读到的数字（或为什么没读到）、是否已回写；不要编造。',
+    ].join('\n'),
   };
 }
 
@@ -810,7 +872,7 @@ function monitorPrompt(state, payload) {
       '1. 打开对应平台的作品管理页（小红书：创作服务平台 → 笔记管理；抖音：创作者中心 → 内容管理；脉脉：社区首页 → 自己的主页 / 动态列表里找到刚发的动态）。如果登录失效、出现验证码、风控页或页面无法识别，就停下说明卡在哪一步，不要绕过，不要输入或询问密码/验证码，也不要动用私有 API 或外部脚本。',
       '2. 只针对上面列出的目标，按标题、发布时间、封面、可见范围在列表中核找到对应作品。不要修改、删除、重新发布任何内容，也不要操作其他作品。',
       '3. 读取作品在页面当前显示的状态和可见范围（比如 审核中、已发布、仅自己可见、未通过、已删除等）。用 smw_monitor_report 回写：id、platform、state、note、可选 evidence。state 只能取 reviewing（审核中）、live（已发布/公开）、private（已发布/私密）、rejected（未通过）、removed（已删除/下架）、unknown（无法判断）。',
-      '4. 如果作品页面或列表显示了数据，只读取实际可见的数字：views（观看/浏览/播放）、likes（点赞/赞）、comments（评论）、favorites（收藏）、shares（分享）、followers（涨粉，如果有）。调用 smw_monitor_report 时传 metrics 对象，可只传页面看到的字段；看不到或显示“—”的字段不要填、不要估算。',
+      '4. 如果作品页面或列表显示了数据，只读取实际可见的数字：views（观看/浏览/播放）、comments（评论）、likes（点赞/赞）、favorites（收藏）、shares（分享）、followers（涨粉）、messages（仅当页面明确把私信/咨询数量归属到这条作品时才填）。调用 smw_monitor_report 时传 metrics 对象，可只传页面看到的字段；看不到或显示“—”的字段不要填、不要估算。账号级的私信总数不要填进某条作品，另由私信数据巡检用 smw_inbox_report 记录。',
       '5. 每条目标可分别调用 smw_monitor_report（参数：{ id, platform, state, note, metrics, evidence }）。如果你一次看到多条作品，就对每条各调用一次。不要用 smw_update 改文案，也不要改发布记录——只记录平台页面观察到的状态和数据。',
       '6. 最后用一两句话汇报：每条目标核实到的平台状态、读取到的数据（或为什么没有数据）、以及是否已回写。如果某平台未登录或无法核实，直接说明，不要编造数字。',
     ].join('\n'),
@@ -833,6 +895,8 @@ export const ACTIONS = {
   writing_prompt: writingPrompt,
   monitor_report: monitorReport,
   monitor_prompt: monitorPrompt,
+  inbox_report: inboxReport,
+  inbox_prompt: inboxPrompt,
   skill_prompt: skillPrompt,
   cancel_publish: cancelPublish,
   login_check_prompt: loginCheckPrompt,

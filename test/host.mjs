@@ -97,12 +97,13 @@ try {
     '/selfmedia-workbench/state',
     '/selfmedia-workbench/write',
   ]);
-  assert.equal(tools.length, 11);
+  assert.equal(tools.length, 12);
   assert.equal(prompts.length, 1);
   assert.match(prompts[0].text, /自媒体工作台（个人版）/);
   assert.match(prompts[0].text, /smw_begin_publish/);
   assert.match(prompts[0].text, /AI 写文案/);
   assert.match(prompts[0].text, /smw_monitor_report/);
+  assert.match(prompts[0].text, /smw_inbox_report/);
   assert.match(prompts[0].text, /DeepSeek 默认文本模型不能生图/);
 
   const imageSettings = await request('GET', undefined, 'image-settings');
