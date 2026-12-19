@@ -326,6 +326,7 @@ function buildPublishPrompt({ item, platform, account, target, run, actor }) {
     `平台：${meta.name}（${platform}）`,
     `发布账号：${account.name}${account.handle ? `（${account.handle}）` : ''}`,
     `账号 ID：${account.id}`,
+    `浏览器资料 / 窗口：${account.browserProfile || '（未绑定；按当前已登录窗口并核对账号昵称）'}`,
     `可见范围：${VISIBILITY_LABEL[run.visibility]}`,
     `目标发布页：${meta.creatorUrl}`,
     ``,
@@ -348,7 +349,9 @@ function buildPublishPrompt({ item, platform, account, target, run, actor }) {
     ``,
     `【执行要求】`,
     `1. 这是自媒体工作台派发的发布任务。先调用 smw_get 读取内容 id=${item.id} 的最新信息；如与上面不一致，以 smw_get 和平台页面为准。`,
-    `2. 使用 DSH 内置 computer use（cua_run_code）操作桌面上的 Chrome/Edge。只操作用户已授权的浏览器窗口，不读取、不输入、不询问任何密码或验证码。`,
+    account.browserProfile
+      ? `2. 使用 DSH 内置 computer use（cua_run_code）操作桌面上的 Chrome/Edge。账号绑定的浏览器资料/窗口：${account.browserProfile}。只操作用户已授权、且属于该账号的浏览器资料窗口；先在发布页或创作者中心核对页面显示的账号昵称与「${account.handle || account.name}」匹配。若找不到对应窗口或昵称不一致，不要切换、退出或猜测其他账号，直接调用 smw_publish_report 记录 status="blocked" 并说明卡在哪一步。不读取、不输入、不询问任何密码或验证码。`
+      : '2. 使用 DSH 内置 computer use（cua_run_code）操作桌面上的 Chrome/Edge。账号未绑定浏览器资料；只操作用户已授权的浏览器窗口，发帖前核对页面显示的账号昵称与发布单的发布账号，无法确认时不要猜测。不读取、不输入、不询问任何密码或验证码。',
     `3. 打开目标发布页（${meta.creatorUrl}）；若地址变更，从创作者中心首页进入发布页。按页面实际可见的控件上传素材、填写标题/正文/标签（不要重复追加同一话题）、选择可见范围「${VISIBILITY_LABEL[run.visibility]}」，每一步后重新观察页面确认结果。上传图片要等缩略图或预览出现；上传视频要等转码/预览和可点击的发布按钮出现。`,
     `4. 发布前最后核对页面实际显示：账号昵称、标题、正文首行、素材缩略图（如有）、可见范围。发布后必须回到平台页面确认作品已出现，才算成功；看不到作品就不要报成功。若列表显示「审核中」「仅私密可见」等状态，把实际看到的状态写进 note，不要把它改写成「公开已发布」。`,
     `5. 遇到登录失效、验证码、二次验证、实名/协议弹窗需要用户判断、页面无法识别、或 computer use 不可用时：停止操作，调用 smw_publish_report 记录 status=blocked 或 failed，写明卡在哪一步和页面提示，并附截图路径（如果已截图）。不要尝试绕过。如果明确是账号被登出（进入登录/注册页），再调用 smw_account_update 把账号 ${account.id} 标成 status="expired"，并在 note 里写登录失效；如果只是验证码/二次验证/风控，不等于未登录，不要改账号状态。`,
@@ -561,6 +564,7 @@ function addAccount(state, payload, meta) {
     platform,
     name,
     handle: text(payload.handle, 80),
+    browserProfile: text(payload.browserProfile, 80),
     status,
     defaultVisibility: visibility,
     profileUrl: safeHttpUrl(payload.profileUrl, 500) || PLATFORMS[platform].creatorUrl,
@@ -582,6 +586,7 @@ function updateAccount(state, payload, meta) {
     account.name = name;
   }
   if (payload.handle !== undefined) account.handle = text(payload.handle, 80);
+  if (payload.browserProfile !== undefined) account.browserProfile = text(payload.browserProfile, 80);
   if (payload.profileUrl !== undefined) account.profileUrl = safeHttpUrl(payload.profileUrl, 500) || PLATFORMS[account.platform].creatorUrl;
   if (payload.note !== undefined) account.note = text(payload.note, 400);
   if (payload.status !== undefined) {
@@ -705,12 +710,12 @@ function loginCheckPrompt(state, payload) {
   if (!accounts.length) fail('还没有账号，先在账号页添加一个账号。');
   const rows = accounts.map((account) => {
     const platform = PLATFORMS[account.platform];
-    return `- ${platform.name}「${account.name}」| 账号 id=${account.id} | 当前台账状态=${ACCOUNT_STATUS_LABEL[account.status]} | 检查地址=${platform.creatorUrl}`;
+    return `- ${platform.name}「${account.name}」| 账号 id=${account.id} | 昵称=${account.handle || '未填'} | 当前台账状态=${ACCOUNT_STATUS_LABEL[account.status]} | 浏览器资料=${account.browserProfile || '未绑定'} | 检查地址=${platform.creatorUrl}`;
   });
   return {
     prompt: [
       '【自媒体工作台 · 登录状态检查】',
-      '请用 DSH 内置 computer use（cua_run_code）在桌面 Chrome/Edge 里只读检查下面这些账号是否仍处于登录状态。只打开平台的创作者中心 / 后台页面；不要发布、修改资料或设置，不要输入或询问密码、验证码，不要使用私有 API。',
+      '请用 DSH 内置 computer use（cua_run_code）在桌面 Chrome/Edge 里只读检查下面这些账号是否仍处于登录状态。只打开平台的创作者中心 / 后台页面；不要发布、修改资料或设置，不要输入或询问密码、验证码，不要使用私有 API。账号有绑定浏览器资料时，只检查对应的 Chrome 资料窗口并核对页面显示的账号昵称；找不到或不匹配就报无法确认，不要切换其他账号。',
       '',
       ...rows,
       '',

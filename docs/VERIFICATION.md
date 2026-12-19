@@ -214,3 +214,11 @@ $node = "<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.
 - `board` 分支在看板、数据监控之后继续渲染 `TrackingView`（四个汇总数字、每条作品阅读/评论、账号私信快照、一键刷新数据），并加「互动追踪」分区标题。
 - `tracking` 的独立导航项、`tab === 'tracking'` 渲染分支和 `pageHeads.tracking` 删除；`refreshTrackingData`、`tracking_prompt`、`smw_monitor_report`、`smw_inbox_report` 等后端逻辑不变。旧数据无需迁移。
 - 验证：`node --check client.js`、三套测试、ESLint、T key/CSS 类审计通过。版本号 `0.16.0`。
+
+## v0.17.0：账号绑定浏览器资料，支持多账号隔离发布
+
+- 账号台账新增可选 `browserProfile`（最长 80 字）：`store.js` 归一化、`actions.js` 的 `account_add/account_update` 读写、`tools.js` 的 `smw_account_add/smw_account_update` 参数与 `smw_list accounts` 摘要、账号表单和账号卡片展示。
+- `buildPublishPrompt` 带入「浏览器资料 / 窗口」；执行要求改为只操作绑定资料窗口，发帖前核对发布页/创作者中心显示的账号昵称，未绑定、找不到窗口或昵称不一致时报 `blocked`，禁止切换/退出其他账号。`loginCheckPrompt` 也带资料与昵称核对提示。
+- UI 账号表单的「浏览器资料 / 窗口」只收集资料名称，不保存密码、Cookie 或令牌；填表提示同一浏览器普通标签共享登录态，推荐每个账号一个独立 Chrome 个人资料。
+- 说明：同一 Chrome 个人资料仍只能有一个抖音登录会话；实际多账号同时登录靠 Chrome 多用户资料隔离。发布调用仍需 computer use 选择正确资料窗口。
+- 验证：三套测试、ESLint、T key/CSS 类审计通过。版本号 `0.17.0`。

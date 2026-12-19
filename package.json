@@ -1,6 +1,6 @@
 {
   "name": "@local/selfmedia-workbench",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "type": "module",
   "description": "个人自媒体工作台：小红书/抖音/脉脉 AI 写文案、内容编辑、排期、发布状态与数据监控，追踪每条作品的阅读量/评论与账号级私信数据，通过 DSH 内置 computer use 执行发帖；生图模型内置火山方舟、阿里云百炼、智谱、硅基流动、OpenAI 官方等一键渠道并支持测试连接，生成图和素材可直接缩略图/大图预览；详情页可一键调用 text-polish / aitoearn 创作技能（需授权，不代发布）；改写前自动保留历史文案版本，可一键恢复。",

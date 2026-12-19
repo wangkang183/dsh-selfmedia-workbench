@@ -263,6 +263,7 @@ function normalizeAccount(raw) {
     platform,
     name,
     handle: text(raw.handle, 80),
+    browserProfile: text(raw.browserProfile, 80),
     status: normalizeAccountStatus(raw.status),
     defaultVisibility: normalizeVisibility(platform, raw.defaultVisibility, 'private'),
     profileUrl: safeHttpUrl(raw.profileUrl, 500) || PLATFORMS[platform].creatorUrl,

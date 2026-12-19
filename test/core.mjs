@@ -187,10 +187,20 @@ try {
   }).result.itemId;
   actions.runAction('transition', { id: second, event: 'mark_ready' });
   expectFail(() => actions.runAction('begin_publish', { id: second, platform: 'douyin' }), /待确认登录/);
-  actions.runAction('account_update', { id: 'acc_dy_main', status: 'ready' });
+  const dyProfile = actions.runAction('account_update', {
+    id: 'acc_dy_main',
+    status: 'ready',
+    handle: '测试抖音昵称',
+    browserProfile: '抖音B',
+  }).result.account;
+  assert.equal(dyProfile.browserProfile, '抖音B');
   const secondRun = actions.runAction('begin_publish', { id: second, platform: 'douyin' }).result;
   assert.match(secondRun.prompt, /同时发布/);
   assert.match(secondRun.prompt, /不同时发布/);
+  assert.match(secondRun.prompt, /浏览器资料 \/ 窗口：抖音B/);
+  assert.match(secondRun.prompt, /测试抖音昵称/);
+  assert.match(secondRun.prompt, /昵称不一致/);
+  assert.match(secondRun.prompt, /status="blocked"/);
   const blocked = actions.runAction('publish_report', { runId: secondRun.runId, status: 'blocked', note: '抖音要求短信验证码，已停止' });
   const secondItem = blocked.state.items.find((item) => item.id === second);
   assert.equal(secondItem.status, 'ready');
@@ -216,6 +226,7 @@ try {
   assert.match(loginPrompt, /smw_account_update/);
   assert.match(loginPrompt, /小红书/);
   assert.match(loginPrompt, /不要输入或询问密码/);
+  assert.match(loginPrompt, /浏览器资料=抖音B/);
   const polishPrompt = actions.runAction('skill_prompt', { id: second, skill: 'text-polish' }).result.prompt;
   assert.match(polishPrompt, /text-polish/);
   assert.match(polishPrompt, /smw_update/);
@@ -306,10 +317,12 @@ try {
   const addedAccount = actions.runAction('account_add', {
     platform: 'xhs',
     name: '小红书·测试号',
+    browserProfile: '小红书-测试资料',
     status: 'pending',
     defaultVisibility: 'private',
   }).result.account;
   assert.equal(addedAccount.platform, 'xhs');
+  assert.equal(addedAccount.browserProfile, '小红书-测试资料');
   assert.equal(addedAccount.ownerId, undefined);
   assert.ok(store.loadState().accounts.some((account) => account.id === addedAccount.id));
   assert.equal(store.loadState().members, undefined);
