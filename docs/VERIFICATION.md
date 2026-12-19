@@ -200,3 +200,10 @@ $node = "<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.
 - **修复**：客户端 `apply(ctx)` 现在给 App 传入 `dispatchToConversation`：通过 `ctx.get('uiSession').adapter.current.getSnapshot()` 取得当前 main session，再用 `ctx.get('sessions').scope(id).get('conversation').send(text)`（回退 `binding.ctx`）直接提交 prompt；失败时才走旧 inputActions/clipboard 回退。不需要切换页面或覆盖当前草稿。
 - **文案**：复制回退提示改成通用的「任务已复制到剪贴板；请粘贴到当前对话里执行。」，不再对追踪/监控任务误称「发布单」。
 - 构建时验证：`node --check client.js`、三套测试、ESLint、T key/CSS 审计。版本号 `0.14.1`。
+
+## v0.15.0：把「数据」融合进「看板」
+
+- 顶部导航去掉独立的「数据」页签，现为 **看板 / 内容 / 发布 / 账号 / 追踪** 五个。
+- `board` 分支改为 `BoardView`（四步流程 + 四列内容看板）下方直接渲染 `MonitorView`（发布状态、审核提醒、数据快照、从平台刷新数据）；用包装区块 `.smw-dashboard-monitor` 和标题「数据监控」分隔。看板 PageHead 副标题同时汇总已发布目标、审核中、需关注和最近同步时间。
+- `monitor` 的独立导航项、`tab === 'monitor'` 渲染分支和 `pageHeads.monitor` 删除；`MonitorView` 的刷新逻辑和数据处理不变。旧「数据」页里的一切内容现在都在看板下半部分。
+- 验证：`node --check client.js`、三套测试、ESLint、T key/CSS 类审计通过。版本号 `0.15.0`。

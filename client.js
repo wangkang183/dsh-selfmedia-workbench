@@ -121,6 +121,8 @@ window.__ModuleLoader__.load({
       preview_unavailable: '暂时无法预览：图片可能还没有保存到内容里，或预览权限不可用。生成图和已保存素材可直接预览。',
       image_generated_preview: '已生成，点击图片查看大图',
       tracking_title: '互动追踪',
+      dashboard_monitor_title: '数据监控',
+      dashboard_monitor_hint: '发布状态、审核提醒和平台数据快照',
       tracking_note: '点「一键刷新数据」会自动读取每条作品的阅读、评论和账号私信；只读页面数字，不修改内容。',
       tracking_refresh_all: '一键刷新数据',
       tracking_sent: '刷新任务已送进当前对话；完成后数据会自动显示在这里。',
@@ -1634,6 +1636,9 @@ window.__ModuleLoader__.load({
 
 
 /* v0.13 · per-post tracking and account inbox */
+.smw-root .smw-dashboard-monitor{margin-top:26px;padding-top:22px;border-top:1px solid var(--smw-line)}
+.smw-root .smw-dashboard-monitor-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:0 0 14px}
+.smw-root .smw-dashboard-monitor-title{margin:0;font-size:20px;font-weight:600;letter-spacing:-.02em;color:var(--smw-ink)}
 .smw-root .smw-tracking{display:block}
 .smw-root .smw-track-main{min-width:0}
 .smw-root .smw-track-list{display:flex;flex-direction:column}
@@ -1710,7 +1715,6 @@ window.__ModuleLoader__.load({
         { id: 'content', label: T.tab_content },
         { id: 'publish', label: T.tab_publish },
         { id: 'accounts', label: T.tab_accounts },
-        { id: 'monitor', label: T.tab_monitor },
         { id: 'tracking', label: T.tab_tracking },
       ];
       return h('header', { className: 'smw-topbar' },
@@ -3848,12 +3852,24 @@ window.__ModuleLoader__.load({
       let view = null;
       if (!subpage) {
         if (tab === 'board') {
-          view = h(BoardView, {
-            state,
-            busy,
-            onClearSamples: clearSamples,
-            onOpenItem: openItem,
-          });
+          view = h(React.Fragment, null,
+            h(BoardView, {
+              state,
+              busy,
+              onClearSamples: clearSamples,
+              onOpenItem: openItem,
+            }),
+            h('section', { className: 'smw-dashboard-monitor' },
+              h('div', { className: 'smw-dashboard-monitor-head' },
+                h('h2', { className: 'smw-dashboard-monitor-title' }, T.dashboard_monitor_title),
+                h('span', { className: 'smw-hint' }, T.dashboard_monitor_hint)),
+              h(MonitorView, {
+                state,
+                stats,
+                busy,
+                onRefreshMonitor: refreshMonitorData,
+                onOpenItem: openItem,
+              })));
         } else if (tab === 'content') {
           view = h(ContentView, {
             state,
@@ -3885,14 +3901,6 @@ window.__ModuleLoader__.load({
             onEditAccount: (account) => openAccountForm('edit', account),
             onSetAccountStatus: setAccountStatus,
             onCheckLogin: checkLogin,
-          });
-        } else if (tab === 'monitor') {
-          view = h(MonitorView, {
-            state,
-            stats,
-            busy,
-            onRefreshMonitor: refreshMonitorData,
-            onOpenItem: openItem,
           });
         } else if (tab === 'tracking') {
           view = h(TrackingView, {
@@ -3937,16 +3945,13 @@ window.__ModuleLoader__.load({
       const trackingInboxCaptured = monitor && monitor.inboxTotals ? (monitor.inboxTotals.captured || 0) : 0;
       const trackingUnread = monitor && monitor.inboxTotals ? (monitor.inboxTotals.unread || 0) : 0;
       const pageHeads = {
-        board: { title: T.tab_board, sub: `共 ${activeItems.length} 条内容 · ${counts.draft} 条草稿 · ${counts.ready} 条待发布 · ${counts.published} 篇已发布` },
+        board: {
+          title: T.tab_board,
+          sub: `共 ${activeItems.length} 条内容 · ${counts.draft} 条草稿 · ${counts.ready} 条待发布 · ${counts.published} 篇已发布${monitor ? ` · ${monitor.publishedTargets || 0} 个已发布目标 · ${monitorReviewing} 个审核中${monitorUrgent ? ` · ${monitorUrgent} 项需关注` : ''} · ${monitor.latestCapture ? `最近同步 ${relativeTime(monitor.latestCapture)}` : '还没有平台同步'}` : ''}`,
+        },
         content: { title: T.tab_content, sub: `共 ${activeItems.length} 条内容 · ${counts.draft} 条草稿 · ${counts.ready} 条待发布 · ${counts.publishing} 条发布中 · ${counts.published} 篇已发布` },
         publish: { title: T.tab_publish, sub: `${waiting} 个目标执行中 · ${attention} 个需处理 · ${idleTargets} 个待生成发布单 · ${doneTargets} 个已发布` },
         accounts: { title: T.tab_accounts, sub: `${state.accounts.length} 个账号 · ${readyAccounts} 个已登录可用 · ${state.accounts.length - readyAccounts} 个待确认` },
-        monitor: {
-          title: T.tab_monitor,
-          sub: monitor
-            ? `${monitor.publishedTargets || 0} 个已发布目标 · ${monitorReviewing} 个审核中 · ${monitorUrgent} 项需关注 · ${monitor.latestCapture ? `最近页面同步 ${relativeTime(monitor.latestCapture)}` : '还没有平台同步'}`
-            : '平台状态与数据监控',
-        },
         tracking: {
           title: T.tracking_title,
           sub: monitor
