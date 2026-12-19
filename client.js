@@ -1417,6 +1417,19 @@ window.__ModuleLoader__.load({
 .smw-root .smw-facts dt{font-size:11.5px;color:var(--smw-ink-3)}
 .smw-root .smw-facts dd{font-size:12px;font-weight:400}
 .smw-root .smw-acct-note{font-size:12.5px;line-height:20px;color:var(--smw-ink-3)}
+.smw-root .smw-firefox-guide{margin:0 0 22px;padding:18px 20px;border-radius:var(--smw-r-xl);background:var(--smw-surface);box-shadow:var(--smw-elev-soft)}
+.smw-root .smw-firefox-guide-head{display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+.smw-root .smw-firefox-guide-kicker{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;line-height:18px;color:var(--smw-ink-3)}
+.smw-root .smw-firefox-guide-title{margin:0;font-size:16px;line-height:24px;font-weight:500;letter-spacing:-.01em;color:var(--smw-ink)}
+.smw-root .smw-firefox-guide-sub{margin:2px 0 0;max-width:76ch;font-size:12.5px;line-height:20px;color:var(--smw-ink-2)}
+.smw-root .smw-firefox-guide-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;margin:14px 0 0;padding:0;list-style:none}
+.smw-root .smw-firefox-step{display:flex;align-items:flex-start;gap:10px;padding:11px 12px;border-radius:var(--smw-r-lg);background:var(--smw-hover)}
+.smw-root .smw-firefox-step-no{display:inline-flex;align-items:center;justify-content:center;flex:0 0 22px;width:22px;height:22px;border-radius:50%;background:var(--smw-surface);color:var(--smw-ink-2);font-size:11.5px;font-weight:500;line-height:22px}
+.smw-root .smw-firefox-step-title{display:block;font-size:12.5px;font-weight:500;line-height:20px;color:var(--smw-ink)}
+.smw-root .smw-firefox-step-text{display:block;margin-top:1px;font-size:12px;line-height:18px;color:var(--smw-ink-2)}
+.smw-root .smw-firefox-guide-foot{display:flex;align-items:center;gap:9px 12px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:.5px solid var(--smw-line)}
+.smw-root .smw-firefox-guide-status{font-size:12px;font-weight:500;line-height:18px;color:var(--smw-ink-2)}
+@media (max-width:760px){.smw-root .smw-firefox-guide-steps{grid-template-columns:1fr}}
 
 /* 团队 */
 .smw-root .smw-team-grid{gap:18px}
@@ -2061,25 +2074,44 @@ window.__ModuleLoader__.load({
             : null));
     }
 
+    function FirefoxSetupGuide(props) {
+      const accounts = (props.state.accounts || []).filter((account) => account.browserMode === 'firefox-container');
+      const readyCount = accounts.filter((account) => account.status === 'ready').length;
+      const steps = [
+        { title: '安装扩展', text: '在 Firefox 安装并启用 Mozilla 官方的 Multi-Account Containers 扩展（作者 Firefox）。' },
+        { title: '创建容器', text: '点 Firefox 工具栏的扩展图标 →「管理身份」→「新建身份」，创建「抖音A」「抖音B」等容器；名称区分大小写。' },
+        { title: '分别登录', text: '点容器名打开对应标签页，访问 creator.douyin.com 登录该账号；不要用无痕窗口，也不要从普通标签页登录。' },
+        { title: '回到这里绑定', text: '编辑下方账号：浏览环境选「Firefox 多账号容器」，填同名容器和页面实际显示的昵称，再标记为「已登录可用」。' },
+      ];
+      return h('section', { className: 'smw-firefox-guide', 'aria-label': 'Firefox 多账号容器引导' },
+        h('div', { className: 'smw-firefox-guide-head' },
+          h('span', { className: 'smw-firefox-guide-kicker' }, h(Icon, { name: 'user', size: 13 }), '多账号隔离 · 可选方案'),
+          h('h2', { className: 'smw-firefox-guide-title' }, '用 Firefox 多账号容器同时登录多个抖音号'),
+          h('p', { className: 'smw-firefox-guide-sub' }, '一个容器对应一个账号，Cookie 和登录态互相隔离。同一个 Firefox 窗口里可以保留多个账号，发帖时工作台只操作对应容器的标签页。')),
+        h('ol', { className: 'smw-firefox-guide-steps' }, steps.map((step, index) => h('li', { key: step.title, className: 'smw-firefox-step' },
+          h('span', { className: 'smw-firefox-step-no', 'aria-hidden': 'true' }, index + 1),
+          h('span', null, h('strong', { className: 'smw-firefox-step-title' }, step.title), h('span', { className: 'smw-firefox-step-text' }, step.text))))),
+        h('div', { className: 'smw-firefox-guide-foot' },
+          h('span', { className: 'smw-firefox-guide-status' }, accounts.length ? `已绑定 ${accounts.length} 个 Firefox 容器账号 · ${readyCount} 个已登录可用` : '还没有绑定 Firefox 容器账号'),
+          accounts.length ? h('button', { type: 'button', className: 'smw-btn is-primary is-sm', disabled: props.busy === 'firefox-setup', onClick: props.onFirefoxSetup }, h(Icon, { name: 'settings', size: 13 }), T.accounts_firefox_setup) : null,
+          h('span', { className: 'smw-hint' }, accounts.length
+            ? '「准备 Firefox 容器」会协助检查扩展、创建容器并打开登录页；首次登录、扫码和验证码仍需要你手动完成。'
+            : '先在下方添加账号并选择「Firefox 多账号容器」，按钮会自动出现。')));
+    }
+
     function AccountsView(props) {
       const state = props.state;
-      const firefoxAccounts = (state.accounts || []).filter((account) => account.browserMode === 'firefox-container');
       return h('div', null,
         h('div', { className: 'smw-toolbar' },
           h('span', { className: 'smw-hint' }, T.accounts_check_hint),
           h('span', { className: 'smw-toolbar-spacer' }),
-          firefoxAccounts.length ? h('button', {
-            type: 'button',
-            className: 'smw-btn',
-            disabled: props.busy === 'firefox-setup',
-            onClick: props.onFirefoxSetup,
-          }, h(Icon, { name: 'settings', size: 14 }), T.accounts_firefox_setup) : null,
           h('button', {
             type: 'button',
             className: 'smw-btn',
             disabled: props.busy === 'login-check',
             onClick: props.onCheckLogin,
           }, h(Icon, { name: 'refresh', size: 14, className: props.busy === 'login-check' ? 'smw-spin' : '' }), T.accounts_check_login)),
+        h(FirefoxSetupGuide, { state, busy: props.busy, onFirefoxSetup: props.onFirefoxSetup }),
         h('div', { className: 'smw-acct-sections' }, PLATFORM_IDS.map((platform) => {
           const accounts = allAccountsFor(state, platform);
           return h('section', { key: platform },

@@ -236,3 +236,9 @@ $node = "<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.
 - `AccountsView` 在存在 Firefox 容器账号时显示「准备 Firefox 容器」按钮，`App.firefoxSetup()` 调用 `firefox_setup_prompt` 并把任务送进当前对话；没有 Firefox 容器账号时按钮隐藏，后台调用会提示先配置账号。
 - 系统提示和 README 补充此任务边界：工作台插件派发任务给 computer use 执行，真正浏览器操作仍由 CUA 完成；不能自动绕过首次登录/验证码。未在真实 Firefox 上端到端验证。
 - 验证：三套测试（含 ff prompt 断言）、ESLint、T key/CSS 类审计通过。版本号 `0.19.0`。
+
+## v0.20.0：账号页 Firefox 多账号容器引导
+
+- `AccountsView` 顶部新增 `FirefoxSetupGuide` 引导卡（`client.js`）：标题、说明、四步编号指引（安装扩展 / 创建容器 / 分别登录 / 回到这里绑定）和底部状态区。状态区实时显示已绑定 Firefox 容器账号数与已登录可用数量；有绑定账号时展示「准备 Firefox 容器」主按钮（原工具栏按钮移入卡片），没有绑定时提示先添加账号并选择该浏览环境。
+- 新增引导相关 CSS（`.smw-firefox-guide*` / `.smw-firefox-step*`），窄屏自动改为单列；不新增 T key。
+- 仅 UI 引导层改动，不改变 `firefox_setup_prompt`、账号保存和数据逻辑。三套测试、ESLint、T key/CSS 审计通过。版本号 `0.20.0`。
