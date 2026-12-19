@@ -352,6 +352,14 @@ try {
   const ffInbox = actions.runAction('inbox_prompt', { platform: 'douyin' }).result.prompt;
   assert.match(ffInbox, /浏览环境=Firefox 多账号容器「抖音-FF-A」/);
   assert.match(ffInbox, /必须在对应容器标签页中打开页面/);
+  const ffSetup = actions.runAction('firefox_setup_prompt', {}).result.prompt;
+  assert.match(ffSetup, /Firefox 多账号容器准备/);
+  assert.match(ffSetup, /抖音-FF-A/);
+  assert.match(ffSetup, /Multi-Account Containers/);
+  assert.match(ffSetup, /让用户自己在这个容器里完成登录/);
+  assert.match(ffSetup, /smw_account_update/);
+  assert.match(ffSetup, /status 改为 "ready"/);
+  expectFail(() => actions.runAction('firefox_setup_prompt', { accountIds: [addedAccount.id] }), /还没有绑定 Firefox 多账号容器的账号/);
   actions.runAction('publish_report', { runId: ffRun.runId, status: 'failed', note: 'Firefox 容器测试结束' });
 
   // Maimai: text-only public dynamic, 20-char title, 1000-char body -----------

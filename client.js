@@ -225,6 +225,9 @@ window.__ModuleLoader__.load({
       accounts_check_hint: '用 computer use 只读打开创作者中心，确认账号是否还处于登录状态；不会替你登录或输入验证码。',
       login_check_sent: '登录检查任务已送进当前对话，等待 computer use 核对后会更新账号状态。',
       login_check_nochat: '当前没有可用的对话输入框；请到对话里说「检查自媒体工作台的账号登录状态」。',
+      accounts_firefox_setup: '准备 Firefox 容器',
+      firefox_setup_sent: 'Firefox 容器准备任务已送进当前对话；首次登录和验证码需要你在 Firefox 里手动完成。',
+      firefox_setup_nochat: '当前没有可用的对话输入框；请到对话里说「准备自媒体工作台的 Firefox 容器」。',
       skill_title: '创作技能',
       skill_hint: '让当前对话里的智能体加载专业 Skill 帮你改稿或找推广素材；技能只辅助创作，不会自动发布。AI 改写前的旧文案会保存在下方的「历史文案版本」。',
       skill_polish_label: '去 AI 味润色',
@@ -2060,10 +2063,17 @@ window.__ModuleLoader__.load({
 
     function AccountsView(props) {
       const state = props.state;
+      const firefoxAccounts = (state.accounts || []).filter((account) => account.browserMode === 'firefox-container');
       return h('div', null,
         h('div', { className: 'smw-toolbar' },
           h('span', { className: 'smw-hint' }, T.accounts_check_hint),
           h('span', { className: 'smw-toolbar-spacer' }),
+          firefoxAccounts.length ? h('button', {
+            type: 'button',
+            className: 'smw-btn',
+            disabled: props.busy === 'firefox-setup',
+            onClick: props.onFirefoxSetup,
+          }, h(Icon, { name: 'settings', size: 14 }), T.accounts_firefox_setup) : null,
           h('button', {
             type: 'button',
             className: 'smw-btn',
@@ -3755,6 +3765,26 @@ window.__ModuleLoader__.load({
         }
       }
 
+      async function firefoxSetup() {
+        setBusy('firefox-setup');
+        try {
+          const data = await apiAction('firefox_setup_prompt', {});
+          applyPayload(data);
+          const dispatched = await sendPromptToChat(data.result.prompt);
+          showToast(
+            dispatched.sent
+              ? T.firefox_setup_sent
+              : dispatched.copied
+                ? 'Firefox 容器准备任务已复制到剪贴板，请粘贴到当前对话执行。'
+                : T.firefox_setup_nochat,
+            dispatched.sent ? 'ok' : 'warn');
+        } catch (err) {
+          showToast(String((err && err.message) || err), 'error');
+        } finally {
+          setBusy('');
+        }
+      }
+
       async function runSkill(itemId, skill) {
         setBusy('skill');
         try {
@@ -3947,6 +3977,7 @@ window.__ModuleLoader__.load({
             onEditAccount: (account) => openAccountForm('edit', account),
             onSetAccountStatus: setAccountStatus,
             onCheckLogin: checkLogin,
+            onFirefoxSetup: firefoxSetup,
           });
         }
       }

@@ -229,3 +229,10 @@ $node = "<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.
 - 账号表单新增「浏览环境」选择；选 Firefox 时显示「Firefox 容器名称」，选 Chrome/Edge 时显示「浏览器资料 / 窗口」；账号卡片显示当前浏览环境。`account_add/account_update` 和 `smw_account_add/smw_account_update` 支持并校验新模式；`smw_list accounts` 摘要显示浏览环境。
 - 发布单、登录检查、发布监控、私信巡检都带上每个账号的浏览环境；Firefox 绑定时明确要求只用 Firefox 的 Multi-Account Containers（或原生容器）对应容器标签页打开平台、核对昵称，无法确认容器/窗口或昵称不匹配时 `blocked`，不得切号或借用其他账号窗口。Chrome/Edge 与未绑定路径保持原有行为。
 - 尚未在真实 Firefox + Douyin 后台做端到端实测（需用户安装扩展并登录）；代码侧三套测试、ESLint、T key/CSS 类审计通过。版本号 `0.18.0`。
+
+## v0.19.0：Firefox 容器「准备」任务
+
+- 新增 action `firefox_setup_prompt`（`actions.js`），接收可选的 `accountIds`，默认选择所有 `browserMode=firefox-container` 的账号；生成 computer-use 准备任务：检查 Firefox/Multi-Account Containers、缺失时按官方页面安装扩展、创建缺失的同名容器、在各容器标签页打开平台登录页；已登录且昵称匹配时调用 `smw_account_update` 只把 status 改为 ready。首次登录、扫码、验证码必须由用户完成，遇到权限确认/未安装 Firefox/无法辨认昵称时停下说明，不得代填密码或切换账号。
+- `AccountsView` 在存在 Firefox 容器账号时显示「准备 Firefox 容器」按钮，`App.firefoxSetup()` 调用 `firefox_setup_prompt` 并把任务送进当前对话；没有 Firefox 容器账号时按钮隐藏，后台调用会提示先配置账号。
+- 系统提示和 README 补充此任务边界：工作台插件派发任务给 computer use 执行，真正浏览器操作仍由 CUA 完成；不能自动绕过首次登录/验证码。未在真实 Firefox 上端到端验证。
+- 验证：三套测试（含 ff prompt 断言）、ESLint、T key/CSS 类审计通过。版本号 `0.19.0`。

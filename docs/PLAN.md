@@ -37,6 +37,8 @@
 > 2026-12-19 变更（v0.17.0）：用户问如何让多个抖音账号同时登录并按账号发作品。账号台账、表单和工具新增 `browserProfile`（Chrome 个人资料名称）；发布单和登录检查带入该绑定，要求智能体只操作对应资料窗口并核对昵称，不匹配报 blocked。文档说明同一 Chrome 资料共享登录态、推荐每个账号独立 Chrome 个人资料。
 >
 > 2026-12-19 变更（v0.18.0）：用户选择 Firefox Multi-Account Containers 路线。账号表单增加「浏览环境」：未绑定 / Chrome/Edge 个人资料 / Firefox 多账号容器；新增 `browserMode` 与 `firefoxContainer`，发布、登录检查、数据监控和私信巡检提示都按账号浏览环境选择 Firefox 容器标签页或 Chrome/Edge 窗口，并要求核对容器/昵称，不匹配 blocked。
+>
+> 2026-12-19 变更（v0.19.0）：用户问能否让工作台插件直接完成 Firefox 设置步骤。新增 `firefox_setup_prompt` 和账号页「准备 Firefox 容器」按钮，把检查/安装扩展、创建同名容器、打开容器登录页、登录后核对并回写 ready 派给 computer use；首次登录/扫码/验证码仍明确要求用户手动完成，不自动绕过。
 
 ## 1. 为什么还要做一个工作台
 

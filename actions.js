@@ -749,6 +749,38 @@ function cancelPublish(state, payload, meta) {
   return { itemId: item.id, platform, runId: run.id, itemStatus: item.status };
 }
 
+function firefoxSetupPrompt(state, payload) {
+  const wantedIds = Array.isArray(payload.accountIds)
+    ? payload.accountIds.map((id) => text(id, 80)).filter(Boolean)
+    : [];
+  let accounts = (state.accounts || []).filter((account) => browserModeOf(account) === 'firefox-container');
+  if (wantedIds.length) accounts = accounts.filter((account) => wantedIds.includes(account.id));
+  if (!accounts.length) {
+    fail('还没有绑定 Firefox 多账号容器的账号。请先在账号页把账号的「浏览环境」选为 Firefox 多账号容器，并填写容器名称。');
+  }
+  const rows = accounts.map((account) => {
+    const platform = PLATFORMS[account.platform];
+    return `- ${platform.name}「${account.name}」| 账号 id=${account.id} | 昵称=${account.handle || '未填'} | 容器名称=「${account.firefoxContainer || '未填'}」| 当前台账状态=${ACCOUNT_STATUS_LABEL[account.status]} | 登录后打开=${account.profileUrl || platform.creatorUrl}`;
+  });
+  return {
+    prompt: [
+      '【自媒体工作台 · Firefox 多账号容器准备】',
+      '请用 DSH 内置 computer use（cua_run_code）在桌面 Firefox 中处理下面这些账号。只做准备容器、打开登录页、核对登录和回写状态；不要发布、编辑或删除作品，不要修改账号的浏览环境或昵称。',
+      '',
+      ...rows,
+      '',
+      '要做的事：',
+      '1. 找到 Firefox 窗口。先确认 Firefox Multi-Account Containers 已安装并启用。如果 Firefox 未安装，停下汇报需要用户安装，不要擅自安装系统软件。',
+      '2. 如果 Firefox 已安装但没有扩展：打开官方页面 https://addons.mozilla.org/firefox/addon/multi-account-containers/ ，核对发布者是 Mozilla 后通过页面按钮安装/启用；遇到用户确认、权限提示或登录要求时停下说明，不要安装其他扩展。',
+      '3. 查看现有容器：对每个账号列出的容器名称（严格区分大小写），已存在就直接使用；不存在则通过扩展的容器管理界面新建同名容器。不要删除、重命名或修改其他容器；遇到同名但无法确认的情况停下说明。',
+      '4. 对每个账号，用 Firefox 的容器菜单（Multi-Account Containers 工具栏或标签页右键菜单）选择对应容器并新建标签页，然后打开「登录后打开」地址。只用该容器标签页，不要用普通标签页或其他容器。',
+      '5. 如果页面要求登录、扫码、短信验证或其他验证：保留该标签页，停止该账号的后续操作，让用户自己在这个容器里完成登录；不要输入或询问密码、验证码，不要切换、退出或登录其他账号。',
+      '6. 如果对应容器里已能看到已登录的平台后台，并且页面显示的账号昵称与台账的「昵称」一致：调用 smw_account_update，只把该账号 status 改为 "ready"，note 写“Firefox 容器『名称』已登录，页面昵称匹配”。如果昵称不一致、占位或无法辨认，不要改 status，说明需要用户核对。',
+      '7. 最后用几句话汇报：扩展是否已就绪、哪些容器已存在或新建、哪些账号已登录并回写为 ready、哪些账号需要用户手动登录或核对。不要编造登录成功。',
+    ].join('\n'),
+  };
+}
+
 function loginCheckPrompt(state, payload) {
   let accounts = state.accounts || [];
   const accountId = text(payload.accountId || payload.id, 80);
@@ -973,6 +1005,7 @@ export const ACTIONS = {
   skill_prompt: skillPrompt,
   cancel_publish: cancelPublish,
   login_check_prompt: loginCheckPrompt,
+  firefox_setup_prompt: firefoxSetupPrompt,
 };
 
 export function performAction(state, action, payload, meta) {
