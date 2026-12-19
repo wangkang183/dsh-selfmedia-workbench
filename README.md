@@ -66,31 +66,35 @@ DeepSeek Harness 左侧导航里的个人自媒体工作台，打开后是整页
 - 尚未配置时，普通页签顶部会出现「生图模型还没填写」提示条，按钮「填写生图模型」打开设置弹窗；右上角设置图标也能打开。
 - 内容编辑表单的「AI 生成配图」区域会说明「DeepSeek 默认文本模型不能生图；要先填写一个能生图的模型」，并给出同一个「填写生图模型」按钮。
 
-设置弹窗有两个服务类型：**火山方舟（Seedream，默认）** 和 **其他 OpenAI 兼容**。默认方舟模式按[火山方舟图片生成 API](https://docs.volcengine.com/docs/ark/image-generation-api?lang=zh)（`POST https://ark.cn-beijing.volces.com/api/v3/images/generations`）配置和发请求。
+设置弹窗内置 6 个渠道，**点一个渠道就会一键填好 Base URL、默认模型和推荐尺寸**；通常只需再补 API Key，然后测试或保存。每个渠道都有可输入的模型下拉建议、对应文档/Key 获取链接和专属校验。
 
-火山方舟模式需要填写：
+| 渠道 | 默认 Base URL / 默认模型 | 说明 |
+|---|---|---|
+| 火山方舟（Seedream） | `https://ark.cn-beijing.volces.com/api/v3` / `doubao-seedream-5-5-261028` | 模型填控制台的 Model ID 或 Endpoint ID（不是系列名 `seedream`）；支持 `1K`/`1.5K`/`2K`/`4K`（各模型支持不同）和像素尺寸；请求带 `response_format:url`、`watermark`；旧地址不是文档示例时提示并可「填入方舟默认地址」 |
+| 阿里云百炼（Qwen-Image） | `https://dashscope.aliyuncs.com/compatible-mode/v1` / `qwen-image-3.0` | OpenAI 兼容模式；尺寸 `auto` 或 WxH（总像素 512×512–2048×2048、比例 1:8–8:1）；请求带 `response_format:url`、`watermark`；可用业务空间专属域名替换，Key 必须与地域一致 |
+| 智谱（GLM-Image） | `https://open.bigmodel.cn/api/paas/v4` / `glm-image` | 尺寸按模型校验：GLM-Image 长宽 1024–2048、32 的倍数、≤2^22 像素，CogView-4 为 512–2048、16 的倍数、≤2^21；不发送 `n` 和 `response_format` |
+| 硅基流动（Kolors / Qwen） | `https://api.siliconflow.cn/v1` / `Kwai-Kolors/Kolors` | 请求用 `image_size`（不是 `size`）、响应解析 `images[].url`；水印用 `X-Enable-Watermark:0/1` 请求头；尺寸会按模型推荐值提供，以模型文档为准 |
+| OpenAI 官方 | `https://api.openai.com/v1` / `gpt-image-1-mini` | 通用 OpenAI Images 请求（3 种 gpt-image 尺寸）；`b64_json`/`url` 响应都支持 |
+| 自定义 OpenAI 兼容 | 空 / 空 | 自己填 Base URL、模型和 3 种像素尺寸之一；不发渠道专属字段 |
 
-| 字段 | 说明 |
-|---|---|
-| Base URL | 默认 `https://ark.cn-beijing.volces.com/api/v3`；工作台调用 `{Base URL}/images/generations`。**不要**填管控 OpenAPI 的 `open.volcengineapi.com`，也不要带 `/images/generations` |
-| 生图模型 | 填方舟控制台开通的 **Model ID**（例如 `doubao-seedream-4-0-250828`）或 **Endpoint ID（`ep-…`）**，不是 `seedream` 系列名。输入框带模型示例下拉，以控制台为准 |
-| API Key | 填方舟 [API Key 管理](https://docs.volcengine.com/docs/ark/api-key?lang=zh) 里创建的**长效方舟 API Key**，不是 IAM AccessKey/SecretKey；同一接口地址下已保存时留空表示不修改，只显示尾号 |
-| 生成图片尺寸 | 可选竖图 1024×1536（小红书封面）/ 方图 1024×1024 / 横图 1536×1024，或分辨率档位 `1K` / `1.5K` / `2K` / `4K`。档位由模型和提示词决定比例：4K 仅 Seedream 4.0，1.5K 不支持 Seedream 4.0；允许的宽x高还要满足文档的像素/宽高比范围 |
-| 水印 | 方舟 `watermark` 默认是 `true`；这里的开关默认关闭（传 `watermark:false`），可按发布平台和法规要求自行打开 |
-
-方舟模式发出的请求带 `response_format: "url"`（返回的 24 小时链接会立即下载保存）、`watermark`（按开关）、`size`；不发送 5.x 不支持的组图参数。模型或参数错误时会把方舟返回的错误信息显示出来。顶部还提供图片生成 API、获取 API Key 的文档链接；当前地址不是文档示例时会有提示和「填入方舟默认地址」按钮。
-
-如果切到 **其他 OpenAI 兼容** 模式，则恢复原有的通用字段：`https://…/v1` 形式的 Base URL、服务商模型名和原有 3 种像素尺寸，不发方舟专属的 `watermark` / `response_format` 字段。
+火山方舟参考[方舟图片生成 API](https://docs.volcengine.com/docs/ark/image-generation-api?lang=zh) 和 [API Key 管理](https://docs.volcengine.com/docs/ark/api-key?lang=zh)；其余渠道以弹窗里的文档链接为准。方舟模式模型、参数错误时，会把上游 `error` 显示出来；请求返回的临时 URL 会立即下载保存，不依赖它 24 小时后仍有效。
 
 填好后可以点弹窗里的 **「测试连接」**：会向当前填写的接口地址真实发送一次很小的图片生成请求，验证地址、模型名、API Key 和返回格式（会消耗少量生图额度）。成功会显示模型名、返回图片类型、字节数和耗时；失败则直接显示可读错误（鉴权失败、404、未返回图片、超时等）。测试不会保存测试图、不会改动 `settings.json`，也不会加入内容素材。输入新的接口地址但没填 Key 时，测试和保存都会提示需要重新输入该服务的 API Key；已保存的旧密钥不会被发送到新域名。
 
 在内容编辑页输入一句画面描述（可以留空，会退回到标题/备注）点「AI 生成配图」。方舟模式下会提示「中文不超过 300 字、英文不超过 600 词」的建议。工作台把生成的 PNG/JPEG/WebP 存到 `$DSH_HOME/storages/selfmedia-workbench/generated/`，把**绝对路径**加入素材列表；点保存内容后生效。生成会消耗你填写的图片服务额度，生成结果仍需人工检查。
 
+### 图片预览
+
+- 生成成功后，「AI 生成配图」区域会直接显示一张大缩略图，**点击打开大图预览**；弹窗支持点击遮罩或按 Esc 关闭。
+- 素材列表（编辑表单与内容详情）里的图片也会显示缩略图；本地图片和远程图片都可以点开预览。
+- 缩略图通过带鉴权的 `GET /selfmedia-workbench/media?path=…` 读取，只允许 `generated/` 目录里的图片和已保存内容中登记的图片素材，不能借这个路由读取任意本地文件；**新填但尚未保存的本地路径要保存内容后才能预览**，刚生成的文件不受此限制。
+- 预览用 `fetch` 取 blob 再生成 object URL，组件卸载时会释放，不把本地路径直接暴露成可未授权访问的静态文件。
+
 安全与范围：
 
 - API Key 只存在独立的 `settings.json` 里（和内容 `state.json` 分开，写入时尝试设 600 权限），HTTP 响应和浏览器只拿到 `hasKey` 与末四位；不写进内容、发布单、对话或系统提示。
 - 「测试连接」只返回验证结果和图片字节数等元信息，不返回 API Key 或图片内容；换接口地址时旧 Key 不会复用，避免把原服务的密钥发给另一个地址。
-- 支持火山方舟图片生成 API（默认预设，模型/Endpoint、档位/像素尺寸、水印、`url`/`b64_json` 响应解析）和其他 OpenAI 兼容的 `POST {baseUrl}/images/generations`。暂未支持方舟的参考图 `image`、组图、图层拆分、流式输出、透明背景等高级参数，也还没接 DSH 订阅生图工具（如 `dsh-plugin-subscriptions` 的 `image_generate`）或阿里云百炼专有协议。
+- 支持火山方舟、阿里云百炼、智谱、硅基流动、OpenAI 官方，以及自定义 OpenAI 兼容的 `POST {baseUrl}/images/generations`。目前是**文字生图**：暂未支持参考图/图生图编辑、组图、流式输出、透明背景、图层拆分等高级参数，也还没接 DSH 订阅生图工具（如 `dsh-plugin-subscriptions` 的 `image_generate`）或百炼 DashScope 原生协议。
 - 图片请求由 Host 侧发到用户填写的地址，失败时会返回可读错误（鉴权失败、404、无图片、超时等），并会抹掉错误信息里的 API Key。
 
 ## 创作技能（Skill 整合）

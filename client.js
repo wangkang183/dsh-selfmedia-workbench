@@ -64,22 +64,30 @@ window.__ModuleLoader__.load({
       image_generating: '正在生成配图…',
       image_need_prompt: '先写一句画面描述（或先填标题/备注），再生成配图。',
       image_done: '配图已生成并加入素材列表，保存内容后生效。',
-      image_settings_intro: '默认适配火山方舟 Seedream 图片生成服务：填 Base URL、Model ID/Endpoint ID 和方舟 API Key，就能在内容编辑里生成封面和配图；也可以切换到其他 OpenAI 兼容服务。DeepSeek 的默认文本模型不能生图，不填也不影响写文案和发布。',
-      image_provider: '服务类型',
+      image_settings_intro: '内置火山方舟、阿里云百炼、智谱、硅基流动、OpenAI 官方等渠道预设：选一个渠道会自动填好 Base URL、默认模型和推荐尺寸，只需补上 API Key 就能测试/保存；也支持自定义 OpenAI 兼容服务。DeepSeek 的默认文本模型不能生图，不填也不影响写文案和发布。',
+      image_provider: '模型渠道（选一个，自动填好）',
       image_provider_volcengine: '火山方舟（Seedream）',
-      image_provider_openai: '其他 OpenAI 兼容',
-      image_provider_hint: '默认按火山方舟图片生成 API 配置；已经在用别的 OpenAI 兼容图片服务时可切换。',
+      image_provider_aliyun: '阿里云百炼（Qwen-Image）',
+      image_provider_zhipu: '智谱（GLM-Image）',
+      image_provider_siliconflow: '硅基流动（Kolors / Qwen）',
+      image_provider_openai: 'OpenAI 官方',
+      image_provider_custom: '自定义 OpenAI 兼容',
+      image_provider_hint: '选渠道会一键填好 Base URL、默认模型和推荐尺寸；只需要补上 API Key、按需微调，然后测试或保存。',
       image_base_url: '接口地址（Base URL）',
       image_base_url_ph: 'https://api.openai.com/v1',
       image_base_url_ph_ark: 'https://ark.cn-beijing.volces.com/api/v3',
       image_base_url_hint: '工作台会调用「接口地址 / images/generations」；接口地址填到 /v1 这一层即可。不同服务商地址不同，以服务商文档为准。',
       image_base_url_hint_ark: '方舟图片生成接口为 POST {Base URL}/images/generations；Base URL 填到 /api/v3 这一层，例如 https://ark.cn-beijing.volces.com/api/v3。不要填管控 API 的 open.volcengineapi.com，也不要带 /images/generations。',
+      image_base_url_hint_aliyun: '百炼 OpenAI 兼容地址：北京 https://dashscope.aliyuncs.com/compatible-mode/v1；新加坡 https://dashscope-intl.aliyuncs.com/compatible-mode/v1。官方推荐换用业务空间专属域名 https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1（控制台可查 Workspace ID）。API Key 必须与地域一致。',
       image_base_warning_ark: '当前地址不是文档示例的方舟图片生成 Base URL，可能是管控 API、代理或其它地域；若不是有意使用代理/其它地域，请点右边的按钮填入文档地址。',
       image_fill_ark_base: '填入方舟默认地址',
       image_model: '生图模型',
       image_model_ph: '填你服务商提供的图片模型名，例如 gpt-image-1',
       image_model_ph_ark: 'Model ID，例如 doubao-seedream-4-0-250828；或 Endpoint ID：ep-xxxx',
       image_model_hint_ark: '填方舟控制台开通的 Model ID，或自定义推理接入点 Endpoint ID（ep-...）；不是 seedream 这样的系列名。以方舟控制台和图片生成 API 文档为准。',
+      image_model_hint_aliyun: '百炼可用的 Qwen-Image 模型，如 qwen-image-3.0-pro / qwen-image-3.0 / qwen-image-2.1-pro / qwen-image-2.1-turbo；请先开通模型，以控制台当前可用列表为准。',
+      image_model_hint_zhipu: '智谱可用 glm-image（推荐）、cogview-4-250304、cogview-4、cogview-3-flash；glm-image 适合中文海报与文字渲染。',
+      image_model_hint_siliconflow: '硅基流动可填 Kwai-Kolors/Kolors、Qwen/Qwen-Image 等模型；不同模型支持的尺寸不同，可从下拉选择或按模型文档填写。',
       image_model_hint_generic: '填服务商提供的图片模型名，以服务商文档为准。',
       image_model_series_warning: '“seedream”是系列名，不是可调用的 Model ID。请填方舟控制台的 Model ID（如 doubao-seedream-4-0-250828）或 Endpoint ID（ep-...）。',
       image_api_key: 'API Key',
@@ -88,12 +96,16 @@ window.__ModuleLoader__.load({
       image_api_key_needs_new: '接口地址已变，请重新输入这个服务的 API Key',
       image_api_key_hint: '密钥只保存在本机设置里，不会写进内容数据，也不会回传给浏览器显示；不要把它写进对话或发布单。',
       image_api_key_hint_ark: '填方舟 API Key（火山方舟控制台 → API Key 管理 → 创建 API Key 的长效 Key）；不是 IAM AccessKey/SecretKey。密钥只保存在本机设置里，不回显、不写进内容。',
+      image_api_key_hint_aliyun: '填阿里云百炼 API Key（不是阿里云 AccessKey）；北京和新加坡的 Key 不通用，必须与接口地域一致。密钥只保存在本机设置里，不回显、不写进内容。',
       image_size: '生成图片尺寸',
       image_size_hint_ark: '可选 1K / 1.5K / 2K / 4K 分辨率档位（各模型支持不同：4K 仅 Seedream 4.0，1.5K 不支持 Seedream 4.0），也可选像素尺寸。固定竖图封面选 1024x1536。',
+      image_size_hint_aliyun: '支持 auto 或 宽x高（如 1024x1536）；像素面积需在 512×512 到 2048×2048 之间、宽高比 1:8–8:1。',
+      image_size_hint_zhipu: 'GLM-Image 长宽需在 1024–2048、为 32 的倍数、总像素不超过 2^22；CogView-4 为 512–2048、16 的倍数、总像素不超过 2^21。',
+      image_size_hint_siliconflow: '不同模型预设不同：Kolors 可用 1024x1024 / 960x1280 等；Qwen/Qwen-Image 用 1328x1328 / 1664x928 / 1584x1056 等。',
       image_watermark: '在生成图中添加「AI 生成」水印',
-      image_watermark_hint: '方舟接口的 watermark 默认是 true；关闭会传 watermark=false。请按你的发布平台及适用法规自行决定是否保留水印。',
+      image_watermark_hint: '各渠道水印默认值不同：方舟默认加水印，关闭会传 watermark=false；百炼关闭会传 watermark=false；硅基流动关闭会传 X-Enable-Watermark:0（此时你需按平台要求自行添加显式水印）。请按发布平台及适用法规自行决定是否保留水印。',
       image_docs_label: '方舟文档：',
-      image_docs_image: '图片生成 API',
+      image_docs_image: '接口文档',
       image_docs_key: '获取 API Key',
       image_model_note: 'DeepSeek 默认模型不能生图；模型名和接口地址以你选择的图片服务文档为准。可以先点「测试连接」验证，再保存；保存后到内容编辑页点「AI 生成配图」。生成会消耗该服务的额度。',
       image_saved: '生图模型设置已保存',
@@ -101,6 +113,12 @@ window.__ModuleLoader__.load({
       image_testing: '测试中…',
       image_test_hint: '会向当前填写的服务真实发送一次小图生成请求，用来验证地址、模型和密钥（会消耗少量生图额度）；测试图只校验不保存，不会加入素材。换了接口地址时，需要重新输入该服务的 API Key。',
       image_test_ok: '连接成功：{model} 返回了可用的 {kind} 图片（{bytes} 字节，用时 {ms} 毫秒）。测试请求也可能已计费。',
+      preview_title: '素材预览',
+      preview_open: '点击查看大图',
+      preview_close: '关闭预览',
+      preview_loading: '正在加载预览…',
+      preview_unavailable: '暂时无法预览：图片可能还没有保存到内容里，或预览权限不可用。生成图和已保存素材可直接预览。',
+      image_generated_preview: '已生成，点击图片查看大图',
       mark_ready: '标记待发布',
       reopen: '退回草稿',
       archive_action: '归档',
@@ -596,6 +614,89 @@ window.__ModuleLoader__.load({
 
     function normalizeImageBaseUrl(value) {
       return String(value || '').trim().replace(/\/+$/, '').replace(/\/images\/generations$/i, '').replace(/\/+$/, '');
+    }
+
+    function isPreviewableImagePath(path) {
+      return /\.(png|jpe?g|webp|gif|bmp)(?:[?#].*)?$/i.test(String(path || '').trim());
+    }
+
+    async function apiMaterialBlob(path) {
+      const response = await fetch(`${BASE}/media?path=${encodeURIComponent(path)}`, { cache: 'no-store' });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || `HTTP ${response.status}`);
+      }
+      return response.blob();
+    }
+
+    function useMaterialPreview(path) {
+      const [state, setState] = useState({ status: 'idle', url: '', error: '' });
+      useEffect(() => {
+        let alive = true;
+        let objectUrl = '';
+        setState({ status: 'idle', url: '', error: '' });
+        const value = String(path || '').trim();
+        if (!value) return undefined;
+        if (/^https?:\/\//i.test(value)) {
+          setState({ status: 'ready', url: value, error: '' });
+          return undefined;
+        }
+        if (!isPreviewableImagePath(value)) return undefined;
+        setState({ status: 'loading', url: '', error: '' });
+        apiMaterialBlob(value)
+          .then((blob) => {
+            if (!alive) return;
+            objectUrl = URL.createObjectURL(blob);
+            setState({ status: 'ready', url: objectUrl, error: '' });
+          })
+          .catch((err) => {
+            if (alive) setState({ status: 'error', url: '', error: String((err && err.message) || err) });
+          });
+        return () => {
+          alive = false;
+          if (objectUrl) URL.revokeObjectURL(objectUrl);
+        };
+      }, [path]);
+      return state;
+    }
+
+    function MaterialThumb(props) {
+      const preview = useMaterialPreview(props.path);
+      const [broken, setBroken] = useState(false);
+      useEffect(() => { setBroken(false); }, [preview.url]);
+      if (preview.status !== 'ready' || broken) {
+        return h('span', {
+          className: `smw-thumb is-fallback${props.large ? ' is-large' : ''}`,
+          title: preview.status === 'error' ? T.preview_unavailable : T.preview_loading,
+          'aria-label': preview.status === 'error' ? T.preview_unavailable : T.preview_loading,
+        }, h(Icon, { name: preview.status === 'loading' ? 'refresh' : 'image', size: props.large ? 28 : 17, className: preview.status === 'loading' ? 'smw-spin' : '' }));
+      }
+      return h('button', {
+        type: 'button',
+        className: `smw-thumb${props.large ? ' is-large' : ''}`,
+        title: T.preview_open,
+        'aria-label': T.preview_open,
+        onClick: () => props.onOpen && props.onOpen(props.path),
+      }, h('img', { src: preview.url, alt: T.preview_title, onError: () => setBroken(true) }));
+    }
+
+    function MaterialPreviewModal(props) {
+      const preview = useMaterialPreview(props.path);
+      useEffect(() => {
+        const onKeyDown = (event) => { if (event.key === 'Escape') props.onClose(); };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+      }, [props.onClose]);
+      if (!props.path) return null;
+      return h('div', { className: 'smw-preview-backdrop', role: 'presentation', onMouseDown: (event) => { if (event.target === event.currentTarget) props.onClose(); } },
+        h('div', { className: 'smw-preview-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': T.preview_title, onMouseDown: (event) => event.stopPropagation() },
+          h('div', { className: 'smw-sheet-head' },
+            h('div', { className: 'smw-sheet-title' }, T.preview_title),
+            h('button', { type: 'button', className: 'smw-icon-btn', title: T.preview_close, 'aria-label': T.preview_close, onClick: props.onClose }, h(Icon, { name: 'close', size: 16 }))),
+          preview.status === 'ready'
+            ? h('img', { className: 'smw-preview-img', src: preview.url, alt: T.preview_title })
+            : h('div', { className: 'smw-preview-empty' }, preview.status === 'loading' ? T.preview_loading : T.preview_unavailable),
+          h('div', { className: 'smw-hint', style: { marginTop: 10, wordBreak: 'break-all' } }, props.path)));
     }
 
 
@@ -1483,6 +1584,20 @@ window.__ModuleLoader__.load({
 .smw-root .smw-plat.is-maimai .smw-plat-mark{background:var(--smw-violet);color:var(--smw-on-accent)}
 .smw-root .smw-acct-mark.is-maimai{background:var(--smw-violet);color:var(--smw-on-accent)}
 
+
+/* v0.12 · material thumbnails and image preview */
+.smw-root .smw-thumb{flex:0 0 auto;width:44px;height:44px;padding:0;border:1px solid var(--smw-line);border-radius:10px;background:var(--smw-surface-2);overflow:hidden;display:inline-flex;align-items:center;justify-content:center;color:var(--smw-muted);cursor:pointer;appearance:none}
+.smw-root .smw-thumb:hover{border-color:var(--smw-accent);box-shadow:0 0 0 2px var(--smw-tint)}
+.smw-root .smw-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.smw-root .smw-thumb.is-fallback{cursor:default}
+.smw-root .smw-thumb.is-fallback:hover{border-color:var(--smw-line);box-shadow:none}
+.smw-root .smw-thumb.is-large{width:180px;height:180px;border-radius:14px}
+.smw-root .smw-gen-preview{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-top:10px}
+.smw-preview-backdrop{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(8,12,18,.72);backdrop-filter:blur(8px)}
+.smw-preview-sheet{max-width:min(92vw,920px);max-height:92vh;overflow:auto;background:var(--smw-surface);border:1px solid var(--smw-line);border-radius:16px;padding:16px;box-shadow:var(--smw-shadow-pop)}
+.smw-preview-img{display:block;max-width:100%;max-height:72vh;margin:0 auto;border-radius:10px;object-fit:contain;background:var(--smw-surface-2)}
+.smw-preview-empty{min-height:180px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--smw-muted);padding:24px;border-radius:10px;background:var(--smw-surface-2)}
+
 @media (prefers-reduced-motion: reduce){
   .smw-root *,.smw-root *::before,.smw-root *::after{animation-duration:.001ms !important;transition-duration:.001ms !important;scroll-behavior:auto !important}
 }
@@ -2080,7 +2195,9 @@ window.__ModuleLoader__.load({
           h('span', { className: 'smw-panel-count' }, `${item.materials.length} 个文件`)),
         item.materials.length
           ? h('div', { className: 'smw-material-list' }, item.materials.map((material) => h('div', { key: material.id || material.path, className: 'smw-material-row' },
-            h('span', { className: 'smw-material-icon' }, h(Icon, { name: material.kind === 'video' ? 'video' : material.kind === 'image' ? 'image' : 'file', size: 15 })),
+            material.kind === 'image' || isPreviewableImagePath(material.path)
+              ? h(MaterialThumb, { path: material.path, onOpen: props.onPreview })
+              : h('span', { className: 'smw-material-icon' }, h(Icon, { name: material.kind === 'video' ? 'video' : 'file', size: 15 })),
             h('div', { className: 'smw-material-main' },
               h('div', { className: 'smw-material-name' }, material.name),
               h('div', { className: 'smw-material-path' }, material.path)),
@@ -2317,6 +2434,7 @@ window.__ModuleLoader__.load({
       const [imageBusy, setImageBusy] = useState(false);
       const [imageError, setImageError] = useState('');
       const [imageHint, setImageHint] = useState('');
+      const [lastGeneratedPath, setLastGeneratedPath] = useState('');
 
       function setField(key, value) {
         setForm((prev) => ({ ...prev, [key]: value }));
@@ -2395,6 +2513,7 @@ window.__ModuleLoader__.load({
           });
           setForm((prev) => ({ ...prev, materials: [...prev.materials.filter(Boolean), result.path] }));
           setImageHint(`${T.image_done}（${result.path}）`);
+          setLastGeneratedPath(result.path);
         } catch (err) {
           setImageError(String((err && err.message) || err));
         } finally {
@@ -2488,7 +2607,10 @@ window.__ModuleLoader__.load({
                       h(Icon, { name: imageBusy ? 'refresh' : 'image', size: 14, className: imageBusy ? 'smw-spin' : '' }),
                       imageBusy ? T.image_generating : T.image_generate)),
                   imageError ? h('div', { className: 'smw-form-error', style: { margin: 0 } }, imageError) : null,
-                  imageHint ? h('div', { className: 'smw-hint' }, h(Icon, { name: 'check', size: 12 }), ' ', imageHint) : null)
+                  imageHint ? h('div', { className: 'smw-hint' }, h(Icon, { name: 'check', size: 12 }), ' ', imageHint) : null,
+                  lastGeneratedPath ? h('div', { className: 'smw-gen-preview' },
+                    h(MaterialThumb, { path: lastGeneratedPath, large: true, onOpen: props.onPreview }),
+                    h('div', { className: 'smw-hint' }, T.image_generated_preview)) : null)
                 : h('div', { className: 'smw-hint' }, 'DeepSeek 默认文本模型不能生图；要先填写一个能生图的模型。')),
             showShortTitle ? h('label', { className: 'smw-field' },
               h('span', { className: 'smw-label', style: { display: 'flex', justifyContent: 'space-between', gap: 8 } },
@@ -2521,6 +2643,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'smw-form-section-title', style: { marginTop: 18 } }, '素材'),
           h('div', { className: 'smw-card' },
             form.materials.map((path, index) => h('div', { key: index, className: 'smw-material-row' },
+              isPreviewableImagePath(path) ? h(MaterialThumb, { path, onOpen: props.onPreview }) : null,
               h('input', { className: 'smw-input', value: path, onChange: (event) => setMaterial(index, event.target.value), placeholder: T.form_material_ph }),
               h('button', { type: 'button', className: 'smw-x-btn', title: '移除', 'aria-label': '移除素材', onClick: () => removeMaterial(index) }, h(Icon, { name: 'close', size: 13 })))),
             h('button', { type: 'button', className: 'smw-btn is-ghost is-sm', onClick: addMaterial }, h(Icon, { name: 'plus', size: 12 }), T.form_material_add),
@@ -2762,13 +2885,66 @@ window.__ModuleLoader__.load({
 
     function ImageSettingsDialog(props) {
       const current = props.settings || {};
-      const initialProvider = current.provider === 'openai' ? 'openai' : 'volcengine';
       const arkDefaultBaseUrl = 'https://ark.cn-beijing.volces.com/api/v3';
-      const [provider, setProvider] = useState(initialProvider);
-      const [baseUrl, setBaseUrl] = useState(current.baseUrl || (initialProvider === 'volcengine' ? arkDefaultBaseUrl : ''));
+      const channels = [
+        {
+          id: 'volcengine', provider: 'volcengine', label: T.image_provider_volcengine,
+          baseUrl: arkDefaultBaseUrl, model: 'doubao-seedream-5-5-261028',
+          models: ['doubao-seedream-5-5-261028', 'doubao-seedream-4-0-250828'], size: '1024x1536',
+          docUrl: 'https://docs.volcengine.com/docs/ark/image-generation-api?lang=zh',
+          keyUrl: 'https://docs.volcengine.com/docs/ark/api-key?lang=zh', supportsWatermark: true,
+        },
+        {
+          id: 'aliyun', provider: 'aliyun', label: T.image_provider_aliyun,
+          baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-image-3.0',
+          models: ['qwen-image-3.0-pro', 'qwen-image-3.0', 'qwen-image-2.1-pro', 'qwen-image-2.1-turbo'], size: '1024x1536',
+          docUrl: 'https://help.aliyun.com/zh/model-studio/qwen-image-api',
+          keyUrl: 'https://help.aliyun.com/zh/model-studio/get-api-key', supportsWatermark: true,
+        },
+        {
+          id: 'zhipu', provider: 'zhipu', label: T.image_provider_zhipu,
+          baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-image',
+          models: ['glm-image', 'cogview-4-250304', 'cogview-4', 'cogview-3-flash'], size: '1024x1536',
+          docUrl: 'https://docs.bigmodel.cn/cn/guide/models/image-generation/glm-image',
+          keyUrl: 'https://bigmodel.cn/usercenter/proj-mgmt/apikeys', supportsWatermark: false,
+        },
+        {
+          id: 'siliconflow', provider: 'siliconflow', label: T.image_provider_siliconflow,
+          baseUrl: 'https://api.siliconflow.cn/v1', model: 'Kwai-Kolors/Kolors',
+          models: ['Kwai-Kolors/Kolors', 'Qwen/Qwen-Image'], size: '1024x1024',
+          docUrl: 'https://docs.siliconflow.cn/docs/api/images-generations-post',
+          keyUrl: 'https://cloud.siliconflow.cn/account/ak', supportsWatermark: true,
+        },
+        {
+          id: 'openai', provider: 'openai', label: T.image_provider_openai,
+          baseUrl: 'https://api.openai.com/v1', model: 'gpt-image-1-mini',
+          models: ['gpt-image-1-mini', 'gpt-image-1'], size: '1024x1536',
+          docUrl: 'https://developers.openai.com/api/reference/resources/images/methods/generate',
+          keyUrl: 'https://platform.openai.com/api-keys', supportsWatermark: false,
+        },
+        {
+          id: 'custom', provider: 'openai', label: T.image_provider_custom,
+          baseUrl: '', model: '', models: [], size: '1024x1536',
+          docUrl: '', keyUrl: '', supportsWatermark: false,
+        },
+      ];
+      const providerIds = ['volcengine', 'aliyun', 'zhipu', 'siliconflow', 'openai'];
+      function detectChannel(providerValue, baseUrlValue) {
+        const base = normalizeImageBaseUrl(baseUrlValue);
+        if (providerValue === 'volcengine') return 'volcengine';
+        if (providerValue === 'aliyun') return 'aliyun';
+        if (providerValue === 'zhipu') return 'zhipu';
+        if (providerValue === 'siliconflow') return 'siliconflow';
+        if (providerValue === 'openai') return base === 'https://api.openai.com/v1' ? 'openai' : 'custom';
+        return 'custom';
+      }
+      const initialProvider = providerIds.includes(current.provider) ? current.provider : 'volcengine';
+      const initialChannel = channels.find((channel) => channel.id === detectChannel(initialProvider, current.baseUrl || '')) || channels[0];
+      const [provider, setProvider] = useState(initialChannel.provider);
+      const [baseUrl, setBaseUrl] = useState(current.baseUrl || initialChannel.baseUrl);
       const [model, setModel] = useState(current.model || '');
       const [apiKey, setApiKey] = useState('');
-      const [size, setSize] = useState(current.size || '1024x1536');
+      const [size, setSize] = useState(current.size || initialChannel.size);
       const [watermark, setWatermark] = useState(current.watermark === true);
       const [error, setError] = useState('');
       const [saving, setSaving] = useState(false);
@@ -2781,12 +2957,57 @@ window.__ModuleLoader__.load({
         setTestResult(null);
       }
 
-      function switchProvider(next) {
-        if (next === provider) return;
-        setProvider(next);
-        setBaseUrl(next === 'volcengine' ? arkDefaultBaseUrl : '');
-        setModel('');
-        setSize('1024x1536');
+      function sizeOptionsFor(providerValue) {
+        if (providerValue === 'volcengine') {
+          return [
+            ['1024x1536', '竖图 2:3 · 1024×1536（小红书封面）'],
+            ['1024x1024', '方图 1:1 · 1024×1024'],
+            ['1536x1024', '横图 3:2 · 1536×1024'],
+            ['2K', '2K 分辨率档位（由提示词决定比例）'],
+            ['1K', '1K 分辨率档位'],
+            ['1.5K', '1.5K 分辨率档位（Seedream 4.0 不支持）'],
+            ['4K', '4K 分辨率档位（仅 Seedream 4.0）'],
+          ];
+        }
+        if (providerValue === 'aliyun') {
+          return [
+            ['1024x1536', '竖图 2:3 · 1024×1536（推荐封面）'],
+            ['1024x1024', '方图 1:1 · 1024×1024'],
+            ['1536x1024', '横图 3:2 · 1536×1024'],
+            ['auto', '自动（由模型按提示词推荐比例）'],
+          ];
+        }
+        if (providerValue === 'zhipu') {
+          return [
+            ['1024x1536', '竖图 2:3 · 1024×1536'],
+            ['1024x1024', '方图 1:1 · 1024×1024'],
+            ['1536x1024', '横图 3:2 · 1536×1024'],
+            ['1280x1280', '1280×1280（GLM-Image 默认推荐）'],
+          ];
+        }
+        if (providerValue === 'siliconflow') {
+          return [
+            ['1024x1024', '1024×1024（Kolors 推荐）'],
+            ['960x1280', '960×1280（Kolors 竖图）'],
+            ['768x1024', '768×1024（Kolors 竖图）'],
+            ['1328x1328', '1328×1328（Qwen-Image）'],
+            ['1664x928', '1664×928（Qwen-Image 16:9）'],
+            ['928x1664', '928×1664（Qwen-Image 9:16）'],
+            ['1584x1056', '1584×1056（Qwen-Image 3:2）'],
+            ['1056x1584', '1056×1584（Qwen-Image 2:3）'],
+          ];
+        }
+        return [['1024x1536', '竖图 · 1024×1536（推荐：小红书封面）'], ['1024x1024', '方图 · 1024×1024'], ['1536x1024', '横图 · 1536×1024']];
+      }
+
+      function applyChannel(channelId) {
+        const preset = channels.find((channel) => channel.id === channelId);
+        if (!preset) return;
+        if (detectChannel(provider, baseUrl) === preset.id) return;
+        setProvider(preset.provider);
+        setBaseUrl(preset.baseUrl);
+        setModel(preset.model);
+        setSize(preset.size);
         setWatermark(false);
         setApiKey('');
         setError('');
@@ -2801,11 +3022,34 @@ window.__ModuleLoader__.load({
         return () => window.removeEventListener('keydown', onKeyDown);
       }, []);
 
+      const activeChannel = channels.find((channel) => channel.id === detectChannel(provider, baseUrl)) || channels[5];
+      const basePlaceholder = activeChannel.baseUrl || T.image_base_url_ph;
+      const baseHint = provider === 'volcengine'
+        ? T.image_base_url_hint_ark
+        : provider === 'aliyun' ? T.image_base_url_hint_aliyun : T.image_base_url_hint;
+      const modelHint = provider === 'volcengine'
+        ? T.image_model_hint_ark
+        : provider === 'aliyun'
+          ? T.image_model_hint_aliyun
+          : provider === 'zhipu'
+            ? T.image_model_hint_zhipu
+            : provider === 'siliconflow' ? T.image_model_hint_siliconflow : T.image_model_hint_generic;
+      const sizeHint = provider === 'volcengine'
+        ? T.image_size_hint_ark
+        : provider === 'aliyun'
+          ? T.image_size_hint_aliyun
+          : provider === 'zhipu'
+            ? T.image_size_hint_zhipu
+            : provider === 'siliconflow' ? T.image_size_hint_siliconflow : '';
+      const apiKeyHint = provider === 'volcengine'
+        ? T.image_api_key_hint_ark
+        : provider === 'aliyun' ? T.image_api_key_hint_aliyun : T.image_api_key_hint;
+
       async function submit(event) {
         event.preventDefault();
         if (saving || testing) return;
         setError('');
-        if (!baseUrl.trim()) { setError(`请填写生图接口地址，例如 ${provider === 'volcengine' ? arkDefaultBaseUrl : 'https://api.openai.com/v1'}。`); return; }
+        if (!baseUrl.trim()) { setError(`请填写生图接口地址，例如 ${basePlaceholder}。`); return; }
         if (!model.trim()) { setError('请填写生图模型名，以你的服务商文档为准。'); return; }
         if (!apiKey.trim() && !current.hasKey) { setError('请填写生图服务的 API Key。'); return; }
         setSaving(true);
@@ -2815,7 +3059,7 @@ window.__ModuleLoader__.load({
           model: model.trim(),
           apiKey: apiKey.trim(),
           size,
-          watermark: provider === 'volcengine' ? watermark : false,
+          watermark: activeChannel.supportsWatermark ? watermark : false,
         });
         setSaving(false);
         if (!result || !result.ok) {
@@ -2829,7 +3073,7 @@ window.__ModuleLoader__.load({
         if (testing || saving) return;
         setTestError('');
         setTestResult(null);
-        if (!baseUrl.trim()) { setTestError(`请填写生图接口地址，例如 ${provider === 'volcengine' ? arkDefaultBaseUrl : 'https://api.openai.com/v1'}。`); return; }
+        if (!baseUrl.trim()) { setTestError(`请填写生图接口地址，例如 ${basePlaceholder}。`); return; }
         if (!model.trim()) { setTestError('请填写生图模型名，以你的服务商文档为准。'); return; }
         if (!apiKey.trim() && !current.hasKey) { setTestError('请填写生图服务的 API Key。'); return; }
         setTesting(true);
@@ -2840,7 +3084,7 @@ window.__ModuleLoader__.load({
             model: model.trim(),
             apiKey: apiKey.trim(),
             size,
-            watermark: provider === 'volcengine' ? watermark : false,
+            watermark: activeChannel.supportsWatermark ? watermark : false,
           });
           setTestResult(result);
         } catch (err) {
@@ -2860,17 +3104,7 @@ window.__ModuleLoader__.load({
         : current.hasKey
           ? T.image_api_key_saved.replace('{hint}', current.keyHint || '')
           : T.image_api_key_new;
-      const sizeOptions = provider === 'volcengine'
-        ? [
-          ['1024x1536', '竖图 2:3 · 1024×1536（小红书封面）'],
-          ['1024x1024', '方图 1:1 · 1024×1024'],
-          ['1536x1024', '横图 3:2 · 1536×1024'],
-          ['2K', '2K 分辨率档位（由提示词决定比例）'],
-          ['1K', '1K 分辨率档位'],
-          ['1.5K', '1.5K 分辨率档位（Seedream 4.0 不支持）'],
-          ['4K', '4K 分辨率档位（仅 Seedream 4.0）'],
-        ]
-        : [['1024x1536', '竖图 · 1024×1536（推荐：小红书封面）'], ['1024x1024', '方图 · 1024×1024'], ['1536x1024', '横图 · 1536×1024']];
+      const sizeOptions = sizeOptionsFor(provider);
       if (!sizeOptions.some(([value]) => value === size)) sizeOptions.unshift([size, `自定义：${size}`]);
       const testSuccessText = testResult
         ? T.image_test_ok
@@ -2895,19 +3129,19 @@ window.__ModuleLoader__.load({
             h('div', { className: 'smw-field' },
               h('span', { className: 'smw-label' }, T.image_provider),
               h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
-                ['volcengine', 'openai'].map((key) => h('button', {
-                  key,
+                channels.map((channel) => h('button', {
+                  key: channel.id,
                   type: 'button',
-                  className: `smw-chip is-soft ${provider === key ? 'is-on' : ''}`,
-                  'aria-pressed': provider === key,
-                  onClick: () => switchProvider(key),
-                }, key === 'volcengine' ? T.image_provider_volcengine : T.image_provider_openai))),
+                  className: `smw-chip is-soft ${activeChannel.id === channel.id ? 'is-on' : ''}`,
+                  'aria-pressed': activeChannel.id === channel.id,
+                  onClick: () => applyChannel(channel.id),
+                }, channel.label))),
               h('span', { className: 'smw-hint' }, T.image_provider_hint)),
             h('label', { className: 'smw-field' },
               h('span', { className: 'smw-label' }, T.image_base_url),
-              h('input', { className: 'smw-input', value: baseUrl, onChange: (event) => { setBaseUrl(event.target.value); resetTest(); }, placeholder: provider === 'volcengine' ? T.image_base_url_ph_ark : T.image_base_url_ph, spellCheck: false, autoComplete: 'off' }),
-              h('span', { className: 'smw-hint' }, provider === 'volcengine' ? T.image_base_url_hint_ark : T.image_base_url_hint)),
-            provider === 'volcengine' && arkBaseLooksDifferent
+              h('input', { className: 'smw-input', value: baseUrl, onChange: (event) => { setBaseUrl(event.target.value); resetTest(); }, placeholder: basePlaceholder, spellCheck: false, autoComplete: 'off' }),
+              h('span', { className: 'smw-hint' }, baseHint)),
+            arkBaseLooksDifferent
               ? h('div', { className: 'smw-hint', style: { marginTop: -4, marginBottom: 12, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, color: 'var(--smw-warn)' } },
                 h('span', { style: { flex: '1 1 260px' } }, T.image_base_warning_ark),
                 h('button', { type: 'button', className: 'smw-btn is-ghost is-sm', onClick: () => { setBaseUrl(arkDefaultBaseUrl); resetTest(); } }, T.image_fill_ark_base))
@@ -2919,14 +3153,14 @@ window.__ModuleLoader__.load({
                 value: model,
                 onChange: (event) => { setModel(event.target.value); resetTest(); },
                 placeholder: provider === 'volcengine' ? T.image_model_ph_ark : T.image_model_ph,
-                list: provider === 'volcengine' ? 'smw-ark-model-options' : undefined,
+                list: activeChannel.models.length ? 'smw-image-model-options' : undefined,
                 spellCheck: false,
                 autoComplete: 'off',
               }),
-              h('span', { className: 'smw-hint' }, provider === 'volcengine' ? T.image_model_hint_ark : T.image_model_hint_generic)),
-            provider === 'volcengine'
-              ? h('datalist', { id: 'smw-ark-model-options' },
-                ['doubao-seedream-5-5-261028', 'doubao-seedream-4-0-250828'].map((value) => h('option', { key: value, value })))
+              h('span', { className: 'smw-hint' }, modelHint)),
+            activeChannel.models.length
+              ? h('datalist', { id: 'smw-image-model-options' },
+                activeChannel.models.map((value) => h('option', { key: value, value })))
               : null,
             modelLooksLikeSeries
               ? h('div', { className: 'smw-hint', style: { marginTop: -4, marginBottom: 12, color: 'var(--smw-warn)' } }, T.image_model_series_warning)
@@ -2942,33 +3176,38 @@ window.__ModuleLoader__.load({
                 autoComplete: 'off',
                 spellCheck: false,
               }),
-              h('span', { className: 'smw-hint' }, provider === 'volcengine' ? T.image_api_key_hint_ark : T.image_api_key_hint)),
+              h('span', { className: 'smw-hint' }, apiKeyHint)),
             h('label', { className: 'smw-field' },
               h('span', { className: 'smw-label' }, T.image_size),
               h('select', { className: 'smw-select', value: size, onChange: (event) => { setSize(event.target.value); resetTest(); } },
                 sizeOptions.map(([value, label]) => h('option', { key: value, value }, label))),
-              provider === 'volcengine' ? h('span', { className: 'smw-hint' }, T.image_size_hint_ark) : null),
-            provider === 'volcengine'
+              sizeHint ? h('span', { className: 'smw-hint' }, sizeHint) : null),
+            activeChannel.supportsWatermark
               ? h('div', { className: 'smw-field' },
                 h('label', { className: 'smw-toggle' },
                   h('input', { type: 'checkbox', checked: watermark, onChange: (event) => { setWatermark(event.target.checked); resetTest(); } }),
                   T.image_watermark),
                 h('span', { className: 'smw-hint' }, T.image_watermark_hint))
               : null,
-            provider === 'volcengine'
+            activeChannel.docUrl || activeChannel.keyUrl
               ? h('div', { className: 'smw-hint', style: { marginTop: 4 } },
                 T.image_docs_label,
-                h('a', { href: 'https://docs.volcengine.com/docs/ark/image-generation-api?lang=zh', target: '_blank', rel: 'noopener noreferrer', style: { color: 'var(--smw-accent)', textDecoration: 'underline' } }, T.image_docs_image),
-                ' · ',
-                h('a', { href: 'https://docs.volcengine.com/docs/ark/api-key?lang=zh', target: '_blank', rel: 'noopener noreferrer', style: { color: 'var(--smw-accent)', textDecoration: 'underline' } }, T.image_docs_key))
+                activeChannel.docUrl
+                  ? h('a', { href: activeChannel.docUrl, target: '_blank', rel: 'noopener noreferrer', style: { color: 'var(--smw-accent)', textDecoration: 'underline' } }, T.image_docs_image)
+                  : null,
+                activeChannel.docUrl && activeChannel.keyUrl ? ' · ' : '',
+                activeChannel.keyUrl
+                  ? h('a', { href: activeChannel.keyUrl, target: '_blank', rel: 'noopener noreferrer', style: { color: 'var(--smw-accent)', textDecoration: 'underline' } }, T.image_docs_key)
+                  : null)
               : null,
             h('div', { className: 'smw-hint', style: { marginTop: 4 } }, T.image_model_note),
             h('div', { className: 'smw-hint', style: { marginTop: 6 } }, T.image_test_hint),
             h('div', { className: 'smw-sheet-actions' },
               h('button', { type: 'button', className: 'smw-btn is-ghost', onClick: props.onClose, disabled: saving || testing }, T.form_cancel),
               h('button', { type: 'button', className: 'smw-btn is-ghost', onClick: testConnection, disabled: saving || testing }, testing ? T.image_testing : T.image_test),
-              h('button', { type: 'submit', className: 'smw-btn is-primary', disabled: saving || testing }, saving ? '保存中…' : T.form_save))))); 
+              h('button', { type: 'submit', className: 'smw-btn is-primary', disabled: saving || testing }, saving ? '保存中…' : T.form_save)))));
     }
+
 
     const SELECT_DRAFT = (snapshot) => (snapshot && typeof snapshot.draft === 'string' ? snapshot.draft : '');
 
@@ -2989,6 +3228,7 @@ window.__ModuleLoader__.load({
       const [publishDialog, setPublishDialog] = useState(null);
       const [imageSettings, setImageSettings] = useState(null);
       const [imageSettingsOpen, setImageSettingsOpen] = useState(false);
+      const [materialPreview, setMaterialPreview] = useState(null);
       const toastTimer = useRef(null);
       const toastId = useRef(0);
       const inputDraft = typeof props.useInput === 'function' ? props.useInput(SELECT_DRAFT) : '';
@@ -3369,6 +3609,7 @@ window.__ModuleLoader__.load({
           busy,
           imageSettings,
           onOpenSettings: () => setImageSettingsOpen(true),
+          onPreview: (path) => setMaterialPreview(path),
           onCancel: () => setEditingNew(false),
           onSave: saveItem,
         });
@@ -3379,6 +3620,7 @@ window.__ModuleLoader__.load({
           busy,
           imageSettings,
           onOpenSettings: () => setImageSettingsOpen(true),
+          onPreview: (path) => setMaterialPreview(path),
           onCancel: () => setEditingItemId(null),
           onSave: saveItem,
         });
@@ -3396,6 +3638,7 @@ window.__ModuleLoader__.load({
             onRelease: (platform) => releasePublish(selected.id, platform),
             onRestoreRevision: (revisionId) => restoreRevision(selected.id, revisionId),
             onSkill: (skill) => runSkill(selected.id, skill),
+            onPreview: (path) => setMaterialPreview(path),
             onToast: (message) => showToast(message),
           })
           : h('div', { className: 'smw-card' }, h(Empty, {
@@ -3545,6 +3788,7 @@ window.__ModuleLoader__.load({
             onClose: () => setImageSettingsOpen(false),
           })
           : null,
+        materialPreview ? h(MaterialPreviewModal, { path: materialPreview, onClose: () => setMaterialPreview(null) }) : null,
         toast ? h('div', { className: 'smw-toast', 'data-tone': toast.tone, role: 'status', 'aria-live': 'polite' }, toast.message) : null);
     }
 

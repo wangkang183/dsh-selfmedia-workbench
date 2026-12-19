@@ -167,3 +167,14 @@ $node = "<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.
 - `settings.js` 的 `IMAGE` 配置新增 `provider`（`volcengine` / `openai`）与 `watermark`；旧设置没有 `provider` 时，按 Base URL 域名推断（volcengine 域名→方舟，其余→通用）。旧数据 `watermark` 默认 false。方舟尺寸校验：档位或满足文档宽/高比 [1/16,16]、像素范围 [1280x720,4096x4096] 的 WxH。
 - `imagegen.js`：方舟模式请求带 `response_format:'url'` 与 `watermark`；首次下载 Ark 返回的临时 URL 后写入本地 generated；新增顶层 `error` / 单图 `error` 的解析；不发送方舟 5.x 不支持的组图参数。测试连接也走相同的 provider/size/watermark 解析。
 - **验证**：`test/image.mjs` 新增默认 provider、OpenAI 通用模式不带方舟字段、方舟请求头/路径/尺寸/水印/response_format、方舟测试连接、1.5K 档位、尺寸校验、旧无 provider 配置推断等断言；`test/host.mjs`、`test/core.mjs` 通过；ESLint 通过。版本号 `0.11.0`。
+
+## v0.12.0：生成图直接预览 + 一键多渠道路由
+
+- **生成图预览**：新增 `GET /selfmedia-workbench/media?path=…`（仍需 DSH auth）。只允许 `generated/` 目录内的图片与 `state.json` 中已登记素材的本地图片，拒绝任意本地文件；返回正确 image MIME、nosniff、private cache。客户端通过 `apiMaterialBlob` → object URL 加载（组件卸载时 revoke）。
+  - `MaterialThumb`：素材列表（编辑表单和详情）的 44px 缩略图；生成成功后，AI 生图区直接显示 180px 大缩略图；点击 `MaterialPreviewModal` 打开大图，遮罩/Esc 关闭；加载失败显示占位与提示。
+  - 新生成图在 `generated/` 所以保存前即可预览；新填写的未保存本地路径保存后由 state 素材白名单放行。
+  - Host 测试覆盖：generated 文件可预览（200 + image/png + nosniff + length）、generated 外的 PNG 拒绝（404）。`test/host.mjs` 路由列表加入 `/media`。
+- **一键多渠道路由**：模型设置页把渠道做成 6 个一键预设（火山方舟、阿里云百炼、智谱、硅基流动、OpenAI 官方、自定义 OpenAI 兼容），点选即填 Base URL、默认模型、推荐尺寸（并清空不适用于新域名的旧 Key），通常只需补 API Key；每渠道有模型下拉、文档/Key 链接。
+  - `settings.js` provider 取值增加 `aliyun` / `zhipu` / `siliconflow`，与 `volcengine` / `openai` 并存；旧数据无 provider 时按域名推断。
+  - 渠道适配：百炼 Qwen-Image OpenAI 兼容请求（`response_format:url`、`watermark`、`auto`/WxH 尺寸）；智谱 GLM-Image（不带 `n`/`response_format`，GLM/CogView 尺寸校验）；硅基流动（`image_size`、`images[].url` 响应、`X-Enable-Watermark:0/1`）；OpenAI/自定义走通用 Images 请求。`test/image.mjs` 覆盖四方请求/响应断言及旧设置推断。
+- **验证**：`test/image.mjs`、`test/host.mjs`、`test/core.mjs` 通过；客户端 T key/CSS 类审计无缺失，ESLint 通过。版本号 `0.12.0`。

@@ -20,9 +20,15 @@ const server = createServer((req, res) => {
   req.on('end', () => {
     let body = {};
     try { body = JSON.parse(raw || '{}'); } catch (err) { body = {}; }
-    lastRequest = { url: req.url, method: req.method, auth: req.headers.authorization, body };
+    const record = { url: req.url, method: req.method, auth: req.headers.authorization, headers: req.headers, body };
+    if (req.method === 'POST') lastRequest = record;
+    if (req.method === 'GET' && req.url === '/images/result.png') {
+      res.setHeader('content-type', 'image/png');
+      res.end(Buffer.from(PNG_1X1, 'base64'));
+      return;
+    }
     res.setHeader('content-type', 'application/json; charset=utf-8');
-    if (!req.url.endsWith('/images/generations')) {
+    if (req.method !== 'POST' || !req.url.endsWith('/images/generations')) {
       res.statusCode = 404;
       res.end(JSON.stringify({ error: { message: 'not found' } }));
       return;
@@ -34,6 +40,10 @@ const server = createServer((req, res) => {
     }
     if (body.prompt && body.prompt.includes('empty')) {
       res.end(JSON.stringify({ data: [] }));
+      return;
+    }
+    if (body.image_size) {
+      res.end(JSON.stringify({ images: [{ url: `http://${req.headers.host}/images/result.png` }], seed: 1 }));
       return;
     }
     res.end(JSON.stringify({ created: 1, data: [{ b64_json: PNG_1X1 }] }));
@@ -188,6 +198,70 @@ try {
   assert.equal(lastRequest.body.size, '1.5K');
   assert.equal(lastRequest.body.watermark, true);
 
+  // Aliyun Bailian Qwen-Image: OpenAI-compatible with response_format/watermark.
+  settings.updateImageSettings({
+    provider: 'aliyun',
+    baseUrl: `http://127.0.0.1:${port}/compatible-mode/v1`,
+    model: 'qwen-image-3.0',
+    apiKey: SECRET,
+    size: 'auto',
+  });
+  const aliyunResult = await imagegen.generateImage({ prompt: '百炼生图测试' });
+  assert.equal(lastRequest.url, '/compatible-mode/v1/images/generations');
+  assert.equal(lastRequest.body.model, 'qwen-image-3.0');
+  assert.equal(lastRequest.body.size, 'auto');
+  assert.equal(lastRequest.body.n, 1);
+  assert.equal(lastRequest.body.response_format, 'url');
+  assert.equal(lastRequest.body.watermark, false);
+  assert.equal(aliyunResult.provider, 'aliyun');
+  assert.throws(() => settings.updateImageSettings({ provider: 'aliyun', model: 'qwen-image-3.0', size: '256x256' }), /百炼 qwen-image/);
+  assert.equal(settings.isValidImageSize('aliyun', '2048x2048'), true);
+  assert.equal(settings.isValidImageSize('aliyun', '1024x1536'), true);
+  assert.equal(settings.isValidImageSize('aliyun', '3000x3000'), false);
+
+  // Zhipu BigModel GLM-Image: no n/response_format fields, size follows GLM rules.
+  settings.updateImageSettings({
+    provider: 'zhipu',
+    baseUrl: `http://127.0.0.1:${port}/api/paas/v4`,
+    model: 'glm-image',
+    apiKey: SECRET,
+    size: '1280x1280',
+  });
+  assert.equal(settings.isValidImageSize('zhipu', '1000x1000', 'glm-image'), false);
+  assert.equal(settings.isValidImageSize('zhipu', '1280x1280', 'glm-image'), true);
+  assert.equal(settings.isValidImageSize('zhipu', '1024x1536', 'glm-image'), true);
+  const zhipuResult = await imagegen.generateImage({ prompt: '智谱生图测试' });
+  assert.equal(lastRequest.url, '/api/paas/v4/images/generations');
+  assert.equal(lastRequest.body.model, 'glm-image');
+  assert.equal(lastRequest.body.size, '1280x1280');
+  assert.equal('n' in lastRequest.body, false);
+  assert.equal('response_format' in lastRequest.body, false);
+  assert.equal('watermark' in lastRequest.body, false);
+  assert.equal(zhipuResult.provider, 'zhipu');
+
+  // SiliconFlow: image_size field, images[] response, watermark moved to a header.
+  const siliconSaved = settings.updateImageSettings({
+    provider: 'siliconflow',
+    baseUrl: `http://127.0.0.1:${port}/v1`,
+    model: 'Kwai-Kolors/Kolors',
+    apiKey: SECRET,
+    size: '1024x1024',
+    watermark: false,
+  });
+  assert.equal(siliconSaved.provider, 'siliconflow');
+  const siliconResult = await imagegen.generateImage({ prompt: '硅基流动生图测试' });
+  assert.equal(lastRequest.url, '/v1/images/generations');
+  assert.equal(lastRequest.body.image_size, '1024x1024');
+  assert.equal('size' in lastRequest.body, false);
+  assert.equal('n' in lastRequest.body, false);
+  assert.equal(lastRequest.headers['x-enable-watermark'], '0');
+  assert.ok(existsSync(siliconResult.path));
+  assert.equal(siliconResult.provider, 'siliconflow');
+  settings.updateImageSettings({ watermark: true });
+  const siliconTest = await imagegen.testImageConnection({});
+  assert.equal(siliconTest.provider, 'siliconflow');
+  assert.equal(lastRequest.headers['x-enable-watermark'], '1');
+
   // Old settings without a provider field are inferred from the Base URL.
   writeFileSync(settings.SETTINGS_FILE, JSON.stringify({
     image: { baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', model: 'legacy-model', apiKey: 'legacy-key', size: '2K' },
@@ -195,6 +269,14 @@ try {
   const legacy = settings.publicImageSettings();
   assert.equal(legacy.provider, 'volcengine');
   assert.equal(legacy.watermark, false);
+  writeFileSync(settings.SETTINGS_FILE, JSON.stringify({
+    image: { baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-image-3.0', apiKey: 'legacy-key', size: '1024x1536' },
+  }), 'utf8');
+  assert.equal(settings.publicImageSettings().provider, 'aliyun');
+  writeFileSync(settings.SETTINGS_FILE, JSON.stringify({
+    image: { baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-image', apiKey: 'legacy-key', size: '1024x1536' },
+  }), 'utf8');
+  assert.equal(settings.publicImageSettings().provider, 'zhipu');
 
   console.log('selfmedia-workbench image tests passed');
 } finally {

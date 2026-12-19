@@ -9,12 +9,14 @@
  * Nothing here talks to Xiaohongshu or Douyin directly: publishing is handed
  * to the current session as a computer-use runbook.
  */
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { extname, resolve, sep } from 'node:path';
 import { loadState, stats } from './store.js';
 import { runAction } from './actions.js';
 import { createTools } from './tools.js';
 import { writeCopy } from './writing.js';
 import { publicImageSettings, updateImageSettings } from './settings.js';
-import { generateImage, testImageConnection } from './imagegen.js';
+import { GENERATED_DIR, generateImage, testImageConnection } from './imagegen.js';
 
 export const inject = ['webServer'];
 
@@ -25,13 +27,14 @@ const WRITE_ROUTE = `${ROUTE}/write`;
 const IMAGE_SETTINGS_ROUTE = `${ROUTE}/image-settings`;
 const IMAGE_GENERATE_ROUTE = `${ROUTE}/image-generate`;
 const IMAGE_TEST_ROUTE = `${ROUTE}/image-test`;
+const MEDIA_ROUTE = `${ROUTE}/media`;
 const BODY_LIMIT = 256 * 1024;
 
 const PROMPT = [
   '个人自媒体工作台（小红书、抖音和脉脉）在左侧导航「自媒体工作台（个人版）」，点击后是整页工作台，页面顶部为 看板 / 内容 / 发布 / 账号 / 数据。没有团队和审核流程，个人确认即可。',
   '用户要写文案时：可以直接在页面内容编辑里用「AI 写文案」，也可以由你用 smw_create / smw_update 把文案写进工作台；写之前先 smw_get 看标题和备注要求，写完只改文案与标签，不改平台、素材、排期。',
   '用户要润色/去 AI 味时加载 text-polish 技能，按平台改写但保留事实；用户要用专业内容运营工具扩写、出图/出视频时加载 aitoearn 技能。工作台详情页的「创作技能」按钮会发来这两类任务：只用技能辅助创作并写回工作台，绝不能让它代替用户发布、定时发布、删除内容或授权账号；AItoEarn 需要 OAuth/未连接时如实告知，消耗积分、付费或额外授权的步骤先征得用户确认。',
-  '用户要生成封面或配图时：DeepSeek 默认文本模型不能生图。引导用户在工作台右上角的图片模型设置（或内容编辑页的「填写生图模型」）配置；默认按火山方舟 Seedream 图片生成文档：Base URL 填 https://ark.cn-beijing.volces.com/api/v3，模型填方舟控制台的 Model ID 或 Endpoint ID（ep-...，不是 seedream 系列名），API Key 填方舟长效 API Key（不是 IAM AccessKey/SecretKey）；不要用管控 API 域名 open.volcengineapi.com。也可切到其他 OpenAI 兼容 /images/generations 服务。设置弹窗的「测试连接」会真实发一次小图请求验证，可能消耗额度。密钥只保存在本机，不要把 API Key 写进对话、内容或发布单。配置好后，用户可在内容编辑页点「AI 生成配图」，新图路径会加入素材。',
+  '用户要生成封面或配图时：DeepSeek 默认文本模型不能生图。引导用户在工作台右上角的图片模型设置（或内容编辑页的「填写生图模型」）配置；弹窗内置一键渠道：火山方舟 Seedream（Base URL https://ark.cn-beijing.volces.com/api/v3，填 Model ID 或 Endpoint ID，不是系列名 seedream）、阿里云百炼 Qwen-Image、智谱 GLM-Image、硅基流动 Kolors/Qwen、OpenAI 官方、自定义 OpenAI 兼容。选渠道会自动填好地址、默认模型和推荐尺寸，通常只需补 API Key；不同渠道的尺寸、水印和 Key 规则不同，以页面提示和渠道文档为准。设置弹窗的「测试连接」会真实发一次小图请求验证，可能消耗额度。密钥只保存在本机，不要把 API Key 写进对话、内容或发布单。设置好后，内容编辑页可用「AI 生成配图」；生成图会显示缩略图并可直接点开大图和预览，也能在素材列表中预览和查看。',
   '用户说发布、发帖或安排发布时：先用 smw_list/smw_get 查看内容和账号状态；草稿先标记为待发布（页面按钮或 smw_transition mark_ready），再用 smw_begin_publish 生成发布单。',
   '脉脉网页端发布：在桌面 Chrome 打开 maimai.cn 并确认登录；社区首页顶部的发动态编辑框里，标题选填最多 20 字、正文最多 1000 字，可上传图片/视频、添加话题。脉脉社区动态页没有「仅自己可见」选项，只能公开发布，必须先得到用户明确同意再发。发布前点开「发布设置」，按实际内容选择创作声明（内容含 AI 生成/辅助创作时应选「含AI辅助创作」），不要随意切换匿名或身份设置。点「发动态」后在自己的主页/动态列表核实作品出现，再回写 smw_publish_report。',
   '拿到发布单后必须用 DSH 内置 computer use（cua_run_code）在桌面浏览器里按发布单操作，完成后用 smw_publish_report 回写；只有 platform 页面核实作品出现才能报 success，遇到登录失效、验证码、风控或页面不可识别就停下并报 blocked/failed，不要绕过，不要保存或询问密码。',
@@ -262,6 +265,98 @@ async function handleImageTest(ctx, req, res) {
   }
 }
 
+const PREVIEW_MIMES = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.bmp': 'image/bmp',
+};
+
+function isPathInside(root, target) {
+  const prefix = root.endsWith(sep) ? root : root + sep;
+  return target === root || target.startsWith(prefix);
+}
+
+function resolvePreviewFile(requested) {
+  if (!requested || requested.length > 4096) return null;
+  let real;
+  let stat;
+  try {
+    real = realpathSync(resolve(requested));
+    stat = statSync(real);
+  } catch (err) {
+    return null;
+  }
+  if (!stat.isFile() || stat.size <= 0 || stat.size > 25 * 1024 * 1024) return null;
+  const mime = PREVIEW_MIMES[extname(real).toLowerCase()];
+  if (!mime) return null;
+  const fold = process.platform === 'win32' ? (value) => value.toLowerCase() : (value) => value;
+  let allowed = false;
+  try {
+    if (isPathInside(fold(realpathSync(GENERATED_DIR)), fold(real))) allowed = true;
+  } catch (err) { /* generated directory may not exist yet */ }
+  if (!allowed) {
+    let state = null;
+    try { state = loadState(); } catch (err) { state = null; }
+    for (const item of (state && state.items) || []) {
+      for (const material of item.materials || []) {
+        if (!material || typeof material.path !== 'string' || /^https?:\/\//i.test(material.path)) continue;
+        try {
+          if (fold(realpathSync(resolve(material.path))) === fold(real)) { allowed = true; break; }
+        } catch (err) { /* missing material file: skip */ }
+      }
+      if (allowed) break;
+    }
+  }
+  if (!allowed) return null;
+  return { real, mime, size: stat.size };
+}
+
+async function handleMedia(ctx, req, res) {
+  if (req.method === 'OPTIONS') {
+    writeHead(res, 204);
+    res.end();
+    return;
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    fail(res, 405, '只支持 GET 或 HEAD。', 'method');
+    return;
+  }
+  let url;
+  try {
+    url = new URL(req.url || '/', 'http://localhost');
+  } catch (err) {
+    fail(res, 400, '请求地址无效。', 'bad-url');
+    return;
+  }
+  const info = resolvePreviewFile(url.searchParams.get('path') || '');
+  if (!info) {
+    fail(res, 404, '素材不存在或不允许预览；新填的本地路径请保存内容后再预览。', 'media');
+    return;
+  }
+  let data;
+  try {
+    data = readFileSync(info.real);
+  } catch (err) {
+    fail(res, 404, '素材文件读取失败。', 'media');
+    return;
+  }
+  try {
+    res.writeHead(200, {
+      'Content-Type': info.mime,
+      'Content-Length': String(data.length),
+      'Cache-Control': 'private, max-age=60',
+      'Content-Disposition': 'inline',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(req.method === 'HEAD' ? undefined : data);
+  } catch (err) {
+    try { res.destroy(); } catch (err2) { /* already closed */ }
+  }
+}
+
 function registerRoute(ctx, server, path, handler) {
   try {
     ctx.effect(() => server.register({
@@ -322,6 +417,7 @@ export function apply(ctx) {
     registerRoute(ctx, server, IMAGE_SETTINGS_ROUTE, handleImageSettings);
     registerRoute(ctx, server, IMAGE_GENERATE_ROUTE, handleImageGenerate);
     registerRoute(ctx, server, IMAGE_TEST_ROUTE, handleImageTest);
+    registerRoute(ctx, server, MEDIA_ROUTE, handleMedia);
   } else {
     try { console.warn('[selfmedia-workbench] webServer unavailable; UI data routes not registered'); } catch (err) { /* no console */ }
   }

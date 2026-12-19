@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,6 +8,7 @@ const home = mkdtempSync(join(tmpdir(), 'smw-host-test-'));
 process.env.DSH_HOME = home;
 
 const host = await import('../index.js');
+const imagegen = await import('../imagegen.js');
 
 const routes = new Map();
 const tools = [];
@@ -71,7 +72,8 @@ function request(method, body, routeName) {
     destroy() {},
   };
   const name = routeName || (method === 'GET' || method === 'OPTIONS' ? 'state' : 'action');
-  const handler = routes.get('/selfmedia-workbench/' + name);
+  req.url = '/selfmedia-workbench/' + name;
+  const handler = routes.get('/selfmedia-workbench/' + name.split('?')[0]);
   if (!handler) return Promise.reject(new Error(`route not found: ${name}`));
   return new Promise((resolve, reject) => {
     const originalEnd = res.end.bind(res);
@@ -91,6 +93,7 @@ try {
     '/selfmedia-workbench/image-generate',
     '/selfmedia-workbench/image-settings',
     '/selfmedia-workbench/image-test',
+    '/selfmedia-workbench/media',
     '/selfmedia-workbench/state',
     '/selfmedia-workbench/write',
   ]);
@@ -118,6 +121,22 @@ try {
   assert.equal(emptyImageTest.statusCode, 200);
   assert.equal(JSON.parse(emptyImageTest.body).ok, false);
   assert.match(JSON.parse(emptyImageTest.body).error, /请先填写接口地址/);
+
+  // Generated images can be previewed through the authenticated media route,
+  // but arbitrary local image files outside the allowlist are rejected.
+  mkdirSync(imagegen.GENERATED_DIR, { recursive: true });
+  const previewFile = join(imagegen.GENERATED_DIR, 'preview-test.png');
+  writeFileSync(previewFile, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
+  const preview = await request('GET', undefined, 'media?path=' + encodeURIComponent(previewFile));
+  assert.equal(preview.statusCode, 200);
+  assert.match(preview.headers['Content-Type'], /image\/png/);
+  assert.equal(preview.headers['X-Content-Type-Options'], 'nosniff');
+  assert.ok(Number(preview.headers['Content-Length']) > 0);
+  const outsideFile = join(home, 'not-a-material.png');
+  writeFileSync(outsideFile, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
+  const refusedPreview = await request('GET', undefined, 'media?path=' + encodeURIComponent(outsideFile));
+  assert.equal(refusedPreview.statusCode, 404);
+  assert.match(JSON.parse(refusedPreview.body).error, /不允许预览/);
 
   const get = await request('GET');
   assert.equal(get.statusCode, 200);

@@ -79,36 +79,77 @@ function normalizeImageSize(value) {
 function inferImageProvider(value, baseUrl) {
   const raw = text(value, 20).toLowerCase();
   if (['volcengine', 'ark'].includes(raw)) return 'volcengine';
-  if (['openai', 'compatible', 'generic'].includes(raw)) return 'openai';
+  if (['aliyun', 'dashscope', 'bailian', 'qwen'].includes(raw)) return 'aliyun';
+  if (['zhipu', 'bigmodel', 'zai', 'glm'].includes(raw)) return 'zhipu';
+  if (['siliconflow', 'silicon'].includes(raw)) return 'siliconflow';
+  if (['openai', 'compatible', 'generic', 'custom', 'openai-compatible'].includes(raw)) return 'openai';
   if (baseUrl) {
     try {
       const host = new URL(normalizeBaseUrl(baseUrl)).hostname.toLowerCase();
       if (host === 'volcengine.com' || host.endsWith('.volcengine.com') || host.endsWith('.volces.com')) return 'volcengine';
+      if (host.endsWith('aliyuncs.com')) return 'aliyun';
+      if (host === 'bigmodel.cn' || host.endsWith('.bigmodel.cn') || host.endsWith('.z.ai')) return 'zhipu';
+      if (host.endsWith('siliconflow.cn') || host.endsWith('siliconflow.com')) return 'siliconflow';
+      if (host === 'api.openai.com') return 'openai';
     } catch (err) { /* invalid URL is reported during save/test */ }
     return 'openai';
   }
   return 'volcengine';
 }
 
-export function isValidImageSize(provider, value) {
+function parsePixelSize(size) {
+  const match = /^(\d{2,5})x(\d{2,5})$/.exec(size);
+  if (!match) return null;
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+
+export function isValidImageSize(provider, value, model = '') {
   const size = normalizeImageSize(value);
   if (provider === 'volcengine') {
     if (ARK_IMAGE_SIZE_TIERS.includes(size)) return true;
-    const match = /^(\d{2,5})x(\d{2,5})$/.exec(size);
-    if (!match) return false;
-    const width = Number(match[1]);
-    const height = Number(match[2]);
+    const parsed = parsePixelSize(size);
+    if (!parsed) return false;
+    const { width, height } = parsed;
     const pixels = width * height;
     const ratio = width / height;
     return pixels >= 1280 * 720 && pixels <= 4096 * 4096 && ratio >= 1 / 16 && ratio <= 16;
+  }
+  if (provider === 'aliyun') {
+    if (size === 'auto') return true;
+    const parsed = parsePixelSize(size);
+    if (!parsed) return false;
+    const { width, height } = parsed;
+    const pixels = width * height;
+    const ratio = width / height;
+    return pixels >= 512 * 512 && pixels <= 2048 * 2048 && ratio >= 1 / 8 && ratio <= 8;
+  }
+  if (provider === 'zhipu') {
+    const parsed = parsePixelSize(size);
+    if (!parsed) return false;
+    const { width, height } = parsed;
+    const glm = /^glm-image/i.test(String(model || ''));
+    const min = glm ? 1024 : 512;
+    const multiple = glm ? 32 : 16;
+    const maxPixels = glm ? 2 ** 22 : 2 ** 21;
+    return width >= min && width <= 2048 && height >= min && height <= 2048
+      && width % multiple === 0 && height % multiple === 0 && width * height <= maxPixels;
+  }
+  if (provider === 'siliconflow') {
+    const parsed = parsePixelSize(size);
+    if (!parsed) return false;
+    return parsed.width >= 64 && parsed.width <= 4096 && parsed.height >= 64 && parsed.height <= 4096;
   }
   return IMAGE_SIZES.includes(size);
 }
 
 export function imageSizeErrorMessage(provider) {
-  return provider === 'volcengine'
-    ? '方舟图片尺寸可选 1K、1.5K、2K、4K（各模型支持不同），或自定义宽x高（如 1024x1536，需满足文档的像素与宽高比范围）。'
-    : '图片尺寸只能是 1024x1024、1024x1536 或 1536x1024。';
+  if (provider === 'volcengine') return '方舟图片尺寸可选 1K、1.5K、2K、4K（各模型支持不同），或自定义宽x高（如 1024x1536，需满足文档的像素与宽高比范围）。';
+  if (provider === 'aliyun') return '百炼 qwen-image 的尺寸支持 auto 或 宽x高：像素面积需在 512×512 到 2048×2048 之间、宽高比 1:8–8:1（如 1024x1536）。';
+  if (provider === 'zhipu') return '智谱 GLM-Image 尺寸长宽需在 1024–2048、为 32 的倍数、总像素不超过 2^22；CogView-4 为 512–2048、16 的倍数、总像素不超过 2^21。';
+  if (provider === 'siliconflow') return '硅基流动尺寸格式为 宽x高（如 1024x1024），不同模型支持的预设不同，请以对应模型文档为准。';
+  return '图片尺寸只能是 1024x1024、1024x1536 或 1536x1024。';
 }
 
 function isHttpUrl(value) {
@@ -166,7 +207,7 @@ export function updateImageSettings(patch = {}) {
   }
   if (!isHttpUrl(next.baseUrl)) throw new Error('接口地址要以 http:// 或 https:// 开头。');
   if (!next.model) throw new Error('请填写生图模型名（以服务商文档为准）。');
-  if (!isValidImageSize(next.provider, next.size)) throw new Error(imageSizeErrorMessage(next.provider));
+  if (!isValidImageSize(next.provider, next.size, next.model)) throw new Error(imageSizeErrorMessage(next.provider));
   if (!next.apiKey && patch.clearKey !== true) throw new Error('请填写生图服务的 API Key。');
   writeSettings({ image: next });
   return publicImageSettings();

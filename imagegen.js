@@ -85,11 +85,24 @@ async function requestImageBytes(image, prompt) {
   let origin;
   try { origin = new URL(baseUrl).origin; } catch (err) { throw new Error('生图接口地址不是有效 URL，请到生图设置里重新填写。'); }
   const size = image.size || '';
-  const body = { model: image.model, prompt, n: 1 };
-  if (size) body.size = size;
-  if (image.provider === 'volcengine') {
-    // Volcengine Ark image API: URL is valid for 24h and is downloaded right away.
-    // Its watermark defaults to true; send our explicit choice instead.
+  const provider = image.provider || 'openai';
+  const headers = { 'content-type': 'application/json', authorization: `Bearer ${image.apiKey}` };
+  const body = { model: image.model, prompt };
+  if (size) {
+    if (provider === 'siliconflow') body.image_size = size;
+    else body.size = size;
+  }
+  if (provider === 'siliconflow') {
+    // SiliconFlow takes image_size (not size) and reads the watermark preference from a header.
+    headers['X-Enable-Watermark'] = image.watermark === true ? '1' : '0';
+  } else if (provider === 'zhipu') {
+    // Zhipu's image schema has no n / response_format fields.
+  } else {
+    body.n = 1;
+  }
+  if (provider === 'volcengine' || provider === 'aliyun') {
+    // Both accept OpenAI-style images/generations and return a temporary URL.
+    // Their watermark preferences are explicit top-level fields.
     body.response_format = 'url';
     body.watermark = image.watermark === true;
   }
@@ -98,7 +111,7 @@ async function requestImageBytes(image, prompt) {
   try {
     response = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${image.apiKey}` },
+      headers,
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
@@ -122,7 +135,12 @@ async function requestImageBytes(image, prompt) {
     const detail = redact(errorMessage(data, raw), image.apiKey);
     throw new Error(`生图服务返回错误：${detail || '请检查模型与参数'}`);
   }
-  const entry = data && Array.isArray(data.data) ? data.data[0] : null;
+  const entries = data && Array.isArray(data.data)
+    ? data.data
+    : data && Array.isArray(data.images)
+      ? data.images
+      : null;
+  const entry = entries && entries.length ? entries[0] : null;
   if (entry && entry.error) {
     const detail = redact(errorMessage({ error: entry.error }, ''), image.apiKey);
     throw new Error(`生图失败：${detail || '模型没有返回这张图片'}`);
@@ -195,24 +213,25 @@ export async function generateImage(payload = {}) {
  */
 export async function testImageConnection(payload = {}) {
   const saved = getImageSettings();
-  const provider = payload.provider !== undefined
-    ? (String(payload.provider).toLowerCase() === 'openai' ? 'openai' : 'volcengine')
-    : (saved.provider === 'openai' ? 'openai' : 'volcengine');
+  const supportedProviders = ['volcengine', 'aliyun', 'zhipu', 'siliconflow', 'openai'];
+  const rawProvider = String(payload.provider !== undefined ? payload.provider : saved.provider || '').toLowerCase();
+  const provider = supportedProviders.includes(rawProvider) ? rawProvider : 'openai';
   const baseUrl = normalizeBaseUrl(payload.baseUrl !== undefined ? payload.baseUrl : saved.baseUrl);
   const model = String(payload.model !== undefined ? payload.model : saved.model || '').trim().slice(0, 200);
   let size = String(payload.size !== undefined ? payload.size || '' : saved.size || '').trim();
   if (!baseUrl && !model) throw new Error('请先填写接口地址、生图模型名和 API Key，再测试连接。');
   if (!/^https?:\/\/[^\s]+$/i.test(baseUrl)) throw new Error('测试前请填写以 http:// 或 https:// 开头的接口地址。');
   if (!model) throw new Error('请填写生图模型名。');
-  if (!isValidImageSize(provider, size)) throw new Error(imageSizeErrorMessage(provider));
+  if (!isValidImageSize(provider, size, model)) throw new Error(imageSizeErrorMessage(provider));
   let apiKey = typeof payload.apiKey === 'string' ? payload.apiKey.trim() : '';
   if (!apiKey) {
     if (saved.apiKey && normalizeBaseUrl(saved.baseUrl) === baseUrl) apiKey = saved.apiKey;
     else throw new Error('要测试新的接口地址，请先在弹窗里输入这个服务的 API Key。已保存的密钥只用于原接口地址。');
   }
   const started = Date.now();
+  const watermark = payload.watermark !== undefined ? payload.watermark === true : saved.watermark === true;
   const { buffer, kind } = await requestImageBytes({
-    provider, baseUrl, model, apiKey, size, watermark: payload.watermark === true,
+    provider, baseUrl, model, apiKey, size, watermark,
   }, TEST_PROMPT);
   return {
     ok: true,
