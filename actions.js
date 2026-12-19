@@ -840,6 +840,23 @@ function inboxPrompt(state, payload) {
   };
 }
 
+function trackingPrompt(state, payload) {
+  const options = payload && payload.platform ? { platform: payload.platform } : {};
+  const parts = [];
+  const errors = [];
+  try { parts.push(monitorPrompt(state, options).prompt); } catch (err) { errors.push(String((err && err.message) || err)); }
+  try { parts.push(inboxPrompt(state, options).prompt); } catch (err) { errors.push(String((err && err.message) || err)); }
+  if (!parts.length) fail(errors[0] || '还没有可以刷新的已发布作品或已登录可用账号。');
+  return {
+    prompt: [
+      '【自媒体工作台 · 一键刷新数据】',
+      '请按顺序完成下面的只读巡检：先刷新每条作品的阅读 / 评论数据，再刷新账号级私信数量。两个任务都只读查看平台页面、只回写实际看到的数字，不要修改或发布任何内容；如登录失效、验证码、风控或页面无法识别，就停下说明卡点，不要估算。',
+      '',
+      ...parts,
+    ].join('\n\n'),
+  };
+}
+
 function monitorPrompt(state, payload) {
   const platformFilter = payload.platform ? platformOrThrow(payload.platform) : null;
   const rows = [];
@@ -897,6 +914,7 @@ export const ACTIONS = {
   monitor_prompt: monitorPrompt,
   inbox_report: inboxReport,
   inbox_prompt: inboxPrompt,
+  tracking_prompt: trackingPrompt,
   skill_prompt: skillPrompt,
   cancel_publish: cancelPublish,
   login_check_prompt: loginCheckPrompt,

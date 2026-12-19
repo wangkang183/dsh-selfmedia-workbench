@@ -186,3 +186,10 @@ $node = "<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.
 - **动作与工具**：新增 `inbox_report` / `inbox_prompt` 动作与 `smw_inbox_report` 工具（工具数 12）。`monitor_prompt` 现在解释 views/comments 和作品归属的 messages，并说明账号级私信不要塞到单条作品。`inbox_prompt` 明确：只读消息中心页面数字，**不打开聊天、不读取内容、不发送/回复/删除/标记已读**，只填页面显示的字段，账号级数据不拆到作品。`smw_list resource=monitor` 输出作品私信与账号私信两部分。
 - **UI**：新增 `TrackingView`（重用了四张统计卡样式）：两个刷新按钮「刷新阅读与评论」（`monitor_prompt`）和「刷新私信数据」（`inbox_prompt`，提示送到当前对话）；顶部 PageHead 显示汇总；账号级私信卡；无数据、空状态、加载/错误提示。新增 T keys 与 `smw-track-*`/`smw-inbox-*` CSS。
 - **验证**：`test/core.mjs` 增加 messages 指标、inbox_report 两次快照/增量/校验、inbox_prompt 只读与账号隔离、12 个工具及 `smw_inbox_report` 执行断言；`test/host.mjs` 工具数 12 和系统提示包含 `smw_inbox_report`；`test/image.mjs` 通过。ESLint 和 T key/CSS 类审计通过。版本号 `0.13.0`。
+
+## v0.14.0：把追踪页简化成一个按钮
+
+- **一键刷新**：新增 `tracking_prompt` 动作，把 `monitor_prompt` 和 `inbox_prompt` 合并为一条只读任务；追踪页从两个刷新按钮改为一个主按钮「一键刷新数据」，由 App 的 `refreshTrackingData` 发送 `tracking_prompt`。某一部分暂时不可用（例如还没已发布作品）时保留另一部分，不会整体失败。
+- **界面减负**：移除追踪页大段说明、每行评论率/较上次变化/状态标签/来源备注；作品行只留平台、标题、账号、更新时间、阅读、评论（有作品专属私信时才显示第三格）。账号私信卡只留未读、今日新增、会话总数、同步时间。完整数据口径折叠到页底 `<details>数据口径说明`（默认收起）。
+- **保留数据能力**：仍保存完整 `metrics`（含 messages）/`metricsHistory` 和账号 `inbox`/`inboxHistory`，只是界面不把所有明细铺出来；旧的「数据」页监控刷新不变。
+- **验证**：`test/core.mjs` 新增 `tracking_prompt` 含 `smw_monitor_report`、`smw_inbox_report` 和「一键刷新数据」断言；三套测试、ESLint、T key/CSS 审计通过。版本号 `0.14.0`。

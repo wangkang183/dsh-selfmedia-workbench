@@ -296,6 +296,11 @@ try {
   const xhsInboxPrompt = actions.runAction('inbox_prompt', { platform: 'xhs' }).result.prompt;
   assert.match(xhsInboxPrompt, /小红书/);
   assert.doesNotMatch(xhsInboxPrompt, /抖音账号/);
+  const oneClickPrompt = actions.runAction('tracking_prompt', {}).result.prompt;
+  assert.match(oneClickPrompt, /一键刷新数据/);
+  assert.match(oneClickPrompt, /smw_monitor_report/);
+  assert.match(oneClickPrompt, /smw_inbox_report/);
+  assert.match(oneClickPrompt, /先刷新每条作品/);
 
   // Accounts, no team -------------------------------------------------------
   const addedAccount = actions.runAction('account_add', {

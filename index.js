@@ -41,6 +41,7 @@ const PROMPT = [
   '发布只针对用户指定的那一条内容和一个平台，不重复点击发布，不改动无关窗口；发布单里的「仅自己可见」等可见范围要严格遵守。',
   '用户问发布状态或数据时：先用 smw_list resource=monitor 看已记录的平台状态、数据快照和需要关注项；要刷新时，用 computer use 只读查看桌面浏览器里对应平台创作中心的作品管理页，把页面实际显示的状态和数字用 smw_monitor_report 回写。只填看到的数字，看不到就不要填、不要估算；只读查看，不修改或删除作品；登录失效、验证码或风控就停下说明卡点。',
   '用户问私信数据、消息数或要刷新私信时：先看 smw_list resource=monitor 里的 inboxes / inboxTotals；刷新时只用 computer use 只读查看各平台消息/私信中心页面显示的数量，不打开具体聊天、不读取私信内容、不发送/回复/标记已读；把未读 unread、今日新增 newToday、会话总数 conversations 用 smw_inbox_report 按 accountId 回写，只填页面实际看到的数字，看不到就不填。私信按账号统计，不要把它拆到某一条作品；只有作品页明确显示归属该作品的私信/咨询数时，才用 smw_monitor_report 的 messages 字段记录。',
+  '「追踪」页的「一键刷新数据」会发来 tracking_prompt，里面合并了阅读/评论和私信两项只读巡检：按顺序完成，作品数据用 smw_monitor_report（含 views、comments，可选 messages），账号私信数量用 smw_inbox_report 回写，不要漏掉其中一项。',
   '用户说「清掉示例」时才调用 smw_clear_samples，并且必须传 confirm:true。',
 ].join('');
 

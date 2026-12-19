@@ -121,7 +121,12 @@ window.__ModuleLoader__.load({
       preview_unavailable: '暂时无法预览：图片可能还没有保存到内容里，或预览权限不可用。生成图和已保存素材可直接预览。',
       image_generated_preview: '已生成，点击图片查看大图',
       tracking_title: '互动追踪',
-      tracking_note: '只记录平台页面实际显示的数字：每条作品看阅读与评论；私信通常在消息中心按账号统计，不强行拆到作品。点下面按钮会把只读巡检任务送进当前对话，由 computer use 执行。',
+      tracking_note: '点「一键刷新数据」会自动读取每条作品的阅读、评论和账号私信；只读页面数字，不修改内容。',
+      tracking_refresh_all: '一键刷新数据',
+      tracking_sent: '刷新任务已送进当前对话；完成后数据会自动显示在这里。',
+      tracking_nochat: '当前没有可用的对话输入框；请到对话里说「刷新自媒体工作台的阅读、评论和私信数据」。',
+      tracking_details_summary: '数据口径说明',
+      tracking_details: '1）阅读/浏览、评论都只来自平台页面实际显示的数字，并会记录快照时间。2）小红书/抖音/脉脉通常只在消息中心显示账号级私信数，不按作品拆分，所以私信单独按账号展示「未读 / 今日新增 / 会话总数」；只有作品页面明确显示归属该作品的私信/咨询数时，作品行才显示「作品私信」。3）刷新只读：不打开聊天、不读取私信内容、不回复、不标记已读；登录失效、验证码或风控会停下。4）这些是页面快照，不是实时接口，不会自动轮询。',
       tracking_refresh_metrics: '刷新阅读与评论',
       tracking_refresh_inbox: '刷新私信数据',
       tracking_posts_title: '每条作品的阅读与评论',
@@ -1638,7 +1643,7 @@ window.__ModuleLoader__.load({
 .smw-root .smw-track-title{appearance:none;border:0;padding:0;background:none;color:var(--smw-ink);font:inherit;font-weight:600;font-size:15px;line-height:1.4;cursor:pointer;text-align:left}
 .smw-root .smw-track-title:hover{color:var(--smw-accent)}
 .smw-root .smw-track-meta{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:12px;line-height:1.55;color:var(--smw-muted)}
-.smw-root .smw-track-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px;max-width:620px}
+.smw-root .smw-track-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:10px;max-width:620px}
 .smw-root .smw-track-metric{min-width:0;padding:10px 12px;border-radius:12px;background:var(--smw-surface-2)}
 .smw-root .smw-track-foot{display:flex;justify-content:flex-end;margin-top:8px}
 .smw-root .smw-inbox-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
@@ -1647,6 +1652,9 @@ window.__ModuleLoader__.load({
 .smw-root .smw-inbox-name{font-weight:600;font-size:14px;overflow-wrap:anywhere}
 .smw-root .smw-inbox-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
 .smw-root .smw-inbox-metrics .smw-track-metric{background:var(--smw-surface)}
+.smw-root .smw-track-details{margin-top:16px;padding:0 2px;color:var(--smw-muted);font-size:12px;line-height:1.6}
+.smw-root .smw-track-details summary{cursor:pointer;color:var(--smw-muted);font-weight:500}
+.smw-root .smw-track-details .smw-mon-note{margin:8px 0 0;max-width:none}
 @media (max-width:760px){.smw-root .smw-inbox-grid{grid-template-columns:1fr}.smw-root .smw-track-metrics{max-width:none}}
 
 @media (prefers-reduced-motion: reduce){
@@ -2467,12 +2475,11 @@ window.__ModuleLoader__.load({
       const viewsTotal = sumMetric('views');
       const commentsTotal = sumMetric('comments');
       const withMetrics = posts.filter((post) => post.metrics).length;
-      const commentRate = viewsTotal > 0 ? `${((commentsTotal / viewsTotal) * 100).toFixed(1)}%` : '—';
       const inboxCaptured = typeof inboxTotals.captured === 'number' ? inboxTotals.captured : inboxes.filter((row) => row.inbox).length;
       const summaryCards = [
         { key: 'posts', label: '已发布作品', value: posts.length, sub: `有数据快照 ${withMetrics} 条` },
-        { key: 'views', label: '累计阅读 / 浏览', value: viewsTotal.toLocaleString('zh-CN'), sub: '只累加已采集到的页面数字' },
-        { key: 'comments', label: '累计评论', value: commentsTotal.toLocaleString('zh-CN'), sub: `评论率 ${commentRate}` },
+        { key: 'views', label: '累计阅读 / 浏览', value: viewsTotal.toLocaleString('zh-CN'), sub: '来自已采集的页面数字' },
+        { key: 'comments', label: '累计评论', value: commentsTotal.toLocaleString('zh-CN'), sub: '来自已采集的页面数字' },
         {
           key: 'inbox',
           label: '未读私信（账号级）',
@@ -2481,46 +2488,31 @@ window.__ModuleLoader__.load({
         },
       ];
 
-      function deltaText(value) {
-        if (typeof value !== 'number') return '';
-        return value === 0 ? '较上次持平' : `较上次 ${value > 0 ? '+' : ''}${Number(value).toLocaleString('zh-CN')}`;
-      }
-
-      function metricCell(label, value, sub, delta, title) {
-        const deltaClass = typeof delta === 'number' && delta !== 0 ? (delta > 0 ? ' is-up' : ' is-down') : '';
-        return h('div', { className: 'smw-track-metric', title: title || undefined },
+      function metric(label, value) {
+        return h('div', { className: 'smw-track-metric' },
           h('div', { className: 'smw-mon-metric-label' }, label),
-          h('div', { className: 'smw-mon-metric-value' }, value),
-          sub ? h('div', { className: 'smw-mon-metric-delta' }, sub) : null,
-          deltaText(delta) ? h('div', { className: `smw-mon-metric-delta${deltaClass}` }, deltaText(delta)) : null);
+          h('div', { className: 'smw-mon-metric-value' }, value));
       }
 
       function renderPost(post) {
         const metrics = post.metrics;
-        const moderation = MODERATION[post.moderationState] || MODERATION.unknown;
         const views = metrics && typeof metrics.views === 'number' ? metrics.views : null;
         const comments = metrics && typeof metrics.comments === 'number' ? metrics.comments : null;
         const perPostMessages = metrics && typeof metrics.messages === 'number' ? metrics.messages : null;
-        const rate = views !== null && views > 0 && comments !== null ? `${((comments / views) * 100).toFixed(1)}%` : '—';
         return h('article', { key: `${post.itemId}:${post.platform}`, className: 'smw-track-row' },
           h('div', { className: 'smw-track-main' },
             h('div', { className: 'smw-track-title-row' },
               h(PlatformPill, { platform: post.platform }),
-              h('button', { type: 'button', className: 'smw-track-title', onClick: () => props.onOpenItem(post.itemId) }, post.title),
-              h(Badge, { tone: moderation.tone, dot: true }, moderation.label)),
+              h('button', { type: 'button', className: 'smw-track-title', onClick: () => props.onOpenItem(post.itemId) }, post.title)),
             h('div', { className: 'smw-track-meta' },
               h('span', null, post.accountName || '账号未绑定'),
-              h('span', null, `发布 ${post.publishedAt ? relativeTime(post.publishedAt) : '未知'}`),
-              h('span', null, `${T.tracking_updated} ${metrics && metrics.capturedAt ? relativeTime(metrics.capturedAt) : T.tracking_never}`),
-              metrics && metrics.note ? h('span', null, metrics.note) : null)),
+              h('span', null, `${T.tracking_updated} ${metrics && metrics.capturedAt ? relativeTime(metrics.capturedAt) : T.tracking_never}`))),
           metrics
             ? h('div', { className: 'smw-track-metrics' },
-              metricCell(T.tracking_views, views === null ? '—' : views.toLocaleString('zh-CN'), null, post.deltas && post.deltas.views),
-              metricCell(T.tracking_comments, comments === null ? '—' : comments.toLocaleString('zh-CN'), `${T.tracking_comment_rate} ${rate}`, post.deltas && post.deltas.comments),
-              metricCell(T.tracking_dm_per_post, perPostMessages === null ? '—' : perPostMessages.toLocaleString('zh-CN'), null, post.deltas && post.deltas.messages, T.tracking_dm_note))
-            : h('div', { className: 'smw-note-card', style: { marginTop: 10 } }, h(Icon, { name: 'refresh', size: 14 }), h('span', null, T.tracking_no_metrics)),
-          h('div', { className: 'smw-track-foot' },
-            h('button', { type: 'button', className: 'smw-btn is-ghost is-sm', onClick: () => props.onOpenItem(post.itemId) }, T.monitor_open, h(Icon, { name: 'send', size: 12 }))));
+              metric(T.tracking_views, views === null ? '—' : views.toLocaleString('zh-CN')),
+              metric(T.tracking_comments, comments === null ? '—' : comments.toLocaleString('zh-CN')),
+              perPostMessages === null ? null : metric(T.tracking_dm_per_post, perPostMessages.toLocaleString('zh-CN')))
+            : h('div', { className: 'smw-note-card', style: { marginTop: 10 } }, h(Icon, { name: 'refresh', size: 14 }), h('span', null, T.tracking_no_metrics)));
       }
 
       function renderInbox(row) {
@@ -2532,31 +2524,23 @@ window.__ModuleLoader__.load({
           inbox
             ? h(React.Fragment, null,
               h('div', { className: 'smw-inbox-metrics' },
-                metricCell(T.tracking_inbox_unread, typeof inbox.unread === 'number' ? inbox.unread.toLocaleString('zh-CN') : '—', null, row.deltas && row.deltas.unread),
-                metricCell(T.tracking_inbox_today, typeof inbox.newToday === 'number' ? inbox.newToday.toLocaleString('zh-CN') : '—', null, row.deltas && row.deltas.newToday),
-                metricCell(T.tracking_inbox_conversations, typeof inbox.conversations === 'number' ? inbox.conversations.toLocaleString('zh-CN') : '—', null, row.deltas && row.deltas.conversations)),
+                metric(T.tracking_inbox_unread, typeof inbox.unread === 'number' ? inbox.unread.toLocaleString('zh-CN') : '—'),
+                metric(T.tracking_inbox_today, typeof inbox.newToday === 'number' ? inbox.newToday.toLocaleString('zh-CN') : '—'),
+                metric(T.tracking_inbox_conversations, typeof inbox.conversations === 'number' ? inbox.conversations.toLocaleString('zh-CN') : '—')),
               h('div', { className: 'smw-track-meta' },
-                h('span', null, `${T.tracking_inbox_updated} ${inbox.capturedAt ? relativeTime(inbox.capturedAt) : '未知'}`),
-                inbox.note ? h('span', null, `${T.tracking_inbox_source}${inbox.note}`) : null))
+                h('span', null, `${T.tracking_inbox_updated} ${inbox.capturedAt ? relativeTime(inbox.capturedAt) : '未知'}`)))
             : h('div', { className: 'smw-note-card', style: { marginTop: 10 } }, h(Icon, { name: 'refresh', size: 14 }), h('span', null, T.tracking_inbox_none)));
       }
 
       return h('div', { className: 'smw-tracking' },
         h('div', { className: 'smw-mon-toolbar' },
           h('p', { className: 'smw-mon-note' }, T.tracking_note),
-          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
-            h('button', {
-              type: 'button',
-              className: 'smw-btn is-ghost',
-              disabled: props.busy === 'monitor',
-              onClick: props.onRefreshMonitor,
-            }, h(Icon, { name: 'refresh', size: 14, className: props.busy === 'monitor' ? 'smw-spin' : '' }), T.tracking_refresh_metrics),
-            h('button', {
-              type: 'button',
-              className: 'smw-btn is-primary',
-              disabled: props.busy === 'inbox',
-              onClick: props.onRefreshInbox,
-            }, h(Icon, { name: 'refresh', size: 14, className: props.busy === 'inbox' ? 'smw-spin' : '' }), T.tracking_refresh_inbox))),
+          h('button', {
+            type: 'button',
+            className: 'smw-btn is-primary',
+            disabled: props.busy === 'tracking',
+            onClick: props.onRefreshTracking,
+          }, h(Icon, { name: 'refresh', size: 14, className: props.busy === 'tracking' ? 'smw-spin' : '' }), T.tracking_refresh_all)),
         h('div', { className: 'smw-mon-stats' }, summaryCards.map((card) => h('div', { key: card.key, className: 'smw-mon-stat' },
           h('div', { className: 'smw-mon-stat-label' }, card.label),
           h('div', { className: 'smw-mon-stat-value' }, card.value),
@@ -2566,7 +2550,6 @@ window.__ModuleLoader__.load({
             h('h3', { className: 'smw-panel-title' }, T.tracking_posts_title),
             h('span', { className: 'smw-spacer' }),
             h('span', { className: 'smw-panel-count' }, `${posts.length} 条`)),
-          h('p', { className: 'smw-mon-note', style: { margin: '0 0 10px' } }, T.tracking_dm_note),
           posts.length
             ? h('div', { className: 'smw-track-list' }, posts.map(renderPost))
             : h('div', { className: 'smw-note-card' }, h(Icon, { name: 'content', size: 15 }), h('span', null, T.tracking_no_posts))),
@@ -2575,12 +2558,14 @@ window.__ModuleLoader__.load({
             h('h3', { className: 'smw-panel-title' }, T.tracking_inbox_title),
             h('span', { className: 'smw-spacer' }),
             h('span', { className: 'smw-panel-count' }, T.tracking_inbox_accounts.replace('{captured}', String(inboxCaptured)).replace('{total}', String(inboxes.length)))),
-          h('p', { className: 'smw-mon-note', style: { margin: '0 0 12px' } }, T.tracking_inbox_note),
           inboxes.length
             ? h('div', { className: 'smw-inbox-grid' }, inboxes.map(renderInbox))
             : h('div', { className: 'smw-note-card' }, h(Icon, { name: 'refresh', size: 15 }), h('span', null, T.tracking_inbox_empty))),
-        h('div', { className: 'smw-pagefoot' }, T.tracking_footer));
+        h('details', { className: 'smw-track-details' },
+          h('summary', null, T.tracking_details_summary),
+          h('p', { className: 'smw-mon-note' }, T.tracking_details)));
     }
+
 
     function splitTags(value) {
       const out = [];
@@ -3653,13 +3638,13 @@ window.__ModuleLoader__.load({
         }
       }
 
-      async function refreshInboxData() {
-        setBusy('inbox');
+      async function refreshTrackingData() {
+        setBusy('tracking');
         try {
-          const data = await apiAction('inbox_prompt', {});
+          const data = await apiAction('tracking_prompt', {});
           applyPayload(data);
           const dispatched = await sendPromptToChat(data.result.prompt);
-          showToast(dispatched.sent ? T.tracking_inbox_sent : dispatched.copied ? T.publish_copied : T.tracking_inbox_nochat, dispatched.sent ? 'ok' : 'warn');
+          showToast(dispatched.sent ? T.tracking_sent : dispatched.copied ? T.publish_copied : T.tracking_nochat, dispatched.sent ? 'ok' : 'warn');
         } catch (err) {
           showToast(String((err && err.message) || err), 'error');
         } finally {
@@ -3908,8 +3893,7 @@ window.__ModuleLoader__.load({
             state,
             stats,
             busy,
-            onRefreshMonitor: refreshMonitorData,
-            onRefreshInbox: refreshInboxData,
+            onRefreshTracking: refreshTrackingData,
             onOpenItem: openItem,
           });
         }
