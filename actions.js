@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs';
 import {
   ACCOUNT_STATUSES,
   ACCOUNT_STATUS_LABEL,
+  BROWSER_MODES,
   INBOX_KEYS,
   ITEM_STATUS_LABEL,
   METRIC_KEYS,
@@ -40,6 +41,34 @@ import {
 
 function fail(message) {
   throw new Error(message);
+}
+
+function browserModeOf(account) {
+  if (!account) return 'unbound';
+  if (BROWSER_MODES.includes(account.browserMode)) return account.browserMode;
+  if (text(account.firefoxContainer, 80)) return 'firefox-container';
+  if (text(account.browserProfile, 80)) return 'profile';
+  return 'unbound';
+}
+
+function browserEnvironmentLabel(account) {
+  const mode = browserModeOf(account);
+  if (mode === 'firefox-container') return `Firefox 多账号容器「${text(account.firefoxContainer, 80) || '未填'}」`;
+  if (mode === 'profile') return `Chrome/Edge 个人资料/窗口「${text(account.browserProfile, 80) || '未填'}」`;
+  return '未绑定（沿用当前窗口）';
+}
+
+function publishEnvironmentInstruction(account) {
+  const mode = browserModeOf(account);
+  const nickname = account.handle || account.name;
+  if (mode === 'firefox-container') {
+    const container = text(account.firefoxContainer, 80);
+    return `2. 使用 DSH 内置 computer use（cua_run_code）操作桌面上的 Firefox，并使用多账号容器（Firefox Multi-Account Containers 扩展或 Firefox 原生容器菜单）。账号绑定容器：「${container}」。只在该容器中打开并操作平台页面：用容器菜单选择「${container}」新建标签页，再打开目标平台，并确认当前标签页属于该容器。先在发布页或创作者中心核对页面显示的账号昵称与「${nickname}」匹配。若容器不存在、无法确认当前标签页属于该容器、或昵称不一致，不要使用普通标签页、不要切换或退出其他账号，直接调用 smw_publish_report 记录 status="blocked" 并说明卡在哪一步。不读取、不输入、不询问任何密码或验证码。`;
+  }
+  if (mode === 'profile') {
+    return `2. 使用 DSH 内置 computer use（cua_run_code）操作桌面上的 Chrome/Edge。账号绑定的浏览器资料/窗口：${text(account.browserProfile, 80) || '未填'}。只操作用户已授权、且属于该账号的浏览器资料窗口；先在发布页或创作者中心核对页面显示的账号昵称与「${nickname}」匹配。若找不到对应窗口或昵称不一致，不要切换、退出或猜测其他账号，直接调用 smw_publish_report 记录 status="blocked" 并说明卡在哪一步。不读取、不输入、不询问任何密码或验证码。`;
+  }
+  return '2. 使用 DSH 内置 computer use（cua_run_code）操作桌面上已授权的浏览器窗口。账号未绑定浏览器环境；发帖前核对页面显示的账号昵称与发布单的发布账号，无法确认时不要猜测。不读取、不输入、不询问任何密码或验证码。';
 }
 
 function platformOrThrow(value) {
@@ -326,7 +355,7 @@ function buildPublishPrompt({ item, platform, account, target, run, actor }) {
     `平台：${meta.name}（${platform}）`,
     `发布账号：${account.name}${account.handle ? `（${account.handle}）` : ''}`,
     `账号 ID：${account.id}`,
-    `浏览器资料 / 窗口：${account.browserProfile || '（未绑定；按当前已登录窗口并核对账号昵称）'}`,
+    `浏览器环境：${browserEnvironmentLabel(account)}`,
     `可见范围：${VISIBILITY_LABEL[run.visibility]}`,
     `目标发布页：${meta.creatorUrl}`,
     ``,
@@ -349,9 +378,7 @@ function buildPublishPrompt({ item, platform, account, target, run, actor }) {
     ``,
     `【执行要求】`,
     `1. 这是自媒体工作台派发的发布任务。先调用 smw_get 读取内容 id=${item.id} 的最新信息；如与上面不一致，以 smw_get 和平台页面为准。`,
-    account.browserProfile
-      ? `2. 使用 DSH 内置 computer use（cua_run_code）操作桌面上的 Chrome/Edge。账号绑定的浏览器资料/窗口：${account.browserProfile}。只操作用户已授权、且属于该账号的浏览器资料窗口；先在发布页或创作者中心核对页面显示的账号昵称与「${account.handle || account.name}」匹配。若找不到对应窗口或昵称不一致，不要切换、退出或猜测其他账号，直接调用 smw_publish_report 记录 status="blocked" 并说明卡在哪一步。不读取、不输入、不询问任何密码或验证码。`
-      : '2. 使用 DSH 内置 computer use（cua_run_code）操作桌面上的 Chrome/Edge。账号未绑定浏览器资料；只操作用户已授权的浏览器窗口，发帖前核对页面显示的账号昵称与发布单的发布账号，无法确认时不要猜测。不读取、不输入、不询问任何密码或验证码。',
+    publishEnvironmentInstruction(account),
     `3. 打开目标发布页（${meta.creatorUrl}）；若地址变更，从创作者中心首页进入发布页。按页面实际可见的控件上传素材、填写标题/正文/标签（不要重复追加同一话题）、选择可见范围「${VISIBILITY_LABEL[run.visibility]}」，每一步后重新观察页面确认结果。上传图片要等缩略图或预览出现；上传视频要等转码/预览和可点击的发布按钮出现。`,
     `4. 发布前最后核对页面实际显示：账号昵称、标题、正文首行、素材缩略图（如有）、可见范围。发布后必须回到平台页面确认作品已出现，才算成功；看不到作品就不要报成功。若列表显示「审核中」「仅私密可见」等状态，把实际看到的状态写进 note，不要把它改写成「公开已发布」。`,
     `5. 遇到登录失效、验证码、二次验证、实名/协议弹窗需要用户判断、页面无法识别、或 computer use 不可用时：停止操作，调用 smw_publish_report 记录 status=blocked 或 failed，写明卡在哪一步和页面提示，并附截图路径（如果已截图）。不要尝试绕过。如果明确是账号被登出（进入登录/注册页），再调用 smw_account_update 把账号 ${account.id} 标成 status="expired"，并在 note 里写登录失效；如果只是验证码/二次验证/风控，不等于未登录，不要改账号状态。`,
@@ -559,12 +586,22 @@ function addAccount(state, payload, meta) {
   if (!PLATFORMS[platform].visibility.includes(visibility)) {
     fail(`${PLATFORMS[platform].name}的默认可见范围不合法。`);
   }
+  const browserProfile = text(payload.browserProfile, 80);
+  const firefoxContainer = text(payload.firefoxContainer, 80);
+  const browserMode = payload.browserMode === undefined
+    ? (firefoxContainer ? 'firefox-container' : browserProfile ? 'profile' : 'unbound')
+    : String(payload.browserMode);
+  if (!BROWSER_MODES.includes(browserMode)) fail('浏览环境只能是 unbound、profile 或 firefox-container。');
+  if (browserMode === 'firefox-container' && !firefoxContainer) fail('选择 Firefox 多账号容器时，需要填写容器名称。');
+  if (browserMode === 'profile' && !browserProfile) fail('选择 Chrome/Edge 个人资料时，需要填写浏览器资料/窗口名称。');
   const account = {
     id: makeId('acc'),
     platform,
     name,
     handle: text(payload.handle, 80),
-    browserProfile: text(payload.browserProfile, 80),
+    browserMode,
+    browserProfile,
+    firefoxContainer,
     status,
     defaultVisibility: visibility,
     profileUrl: safeHttpUrl(payload.profileUrl, 500) || PLATFORMS[platform].creatorUrl,
@@ -586,7 +623,20 @@ function updateAccount(state, payload, meta) {
     account.name = name;
   }
   if (payload.handle !== undefined) account.handle = text(payload.handle, 80);
+  if (payload.browserMode !== undefined) {
+    const mode = String(payload.browserMode);
+    if (!BROWSER_MODES.includes(mode)) fail('浏览环境只能是 unbound、profile 或 firefox-container。');
+    account.browserMode = mode;
+  }
   if (payload.browserProfile !== undefined) account.browserProfile = text(payload.browserProfile, 80);
+  if (payload.firefoxContainer !== undefined) account.firefoxContainer = text(payload.firefoxContainer, 80);
+  if (payload.browserMode === undefined) {
+    if (payload.firefoxContainer !== undefined && text(payload.firefoxContainer, 80)) account.browserMode = 'firefox-container';
+    else if (payload.browserProfile !== undefined && text(payload.browserProfile, 80)) account.browserMode = 'profile';
+  }
+  if (account.browserMode === undefined) account.browserMode = 'unbound';
+  if (account.browserMode === 'firefox-container' && !text(account.firefoxContainer, 80)) fail('选择 Firefox 多账号容器时，需要填写容器名称。');
+  if (account.browserMode === 'profile' && !text(account.browserProfile, 80)) fail('选择 Chrome/Edge 个人资料时，需要填写浏览器资料/窗口名称。');
   if (payload.profileUrl !== undefined) account.profileUrl = safeHttpUrl(payload.profileUrl, 500) || PLATFORMS[account.platform].creatorUrl;
   if (payload.note !== undefined) account.note = text(payload.note, 400);
   if (payload.status !== undefined) {
@@ -710,12 +760,12 @@ function loginCheckPrompt(state, payload) {
   if (!accounts.length) fail('还没有账号，先在账号页添加一个账号。');
   const rows = accounts.map((account) => {
     const platform = PLATFORMS[account.platform];
-    return `- ${platform.name}「${account.name}」| 账号 id=${account.id} | 昵称=${account.handle || '未填'} | 当前台账状态=${ACCOUNT_STATUS_LABEL[account.status]} | 浏览器资料=${account.browserProfile || '未绑定'} | 检查地址=${platform.creatorUrl}`;
+    return `- ${platform.name}「${account.name}」| 账号 id=${account.id} | 昵称=${account.handle || '未填'} | 当前台账状态=${ACCOUNT_STATUS_LABEL[account.status]} | 浏览环境=${browserEnvironmentLabel(account)} | 检查地址=${platform.creatorUrl}`;
   });
   return {
     prompt: [
       '【自媒体工作台 · 登录状态检查】',
-      '请用 DSH 内置 computer use（cua_run_code）在桌面 Chrome/Edge 里只读检查下面这些账号是否仍处于登录状态。只打开平台的创作者中心 / 后台页面；不要发布、修改资料或设置，不要输入或询问密码、验证码，不要使用私有 API。账号有绑定浏览器资料时，只检查对应的 Chrome 资料窗口并核对页面显示的账号昵称；找不到或不匹配就报无法确认，不要切换其他账号。',
+      '请用 DSH 内置 computer use（cua_run_code）按每个账号的「浏览环境」只读检查下面这些账号是否仍处于登录状态。只打开平台的创作者中心 / 后台页面；不要发布、修改资料或设置，不要输入或询问密码、验证码，不要使用私有 API。绑定 Chrome/Edge 个人资料时只检查对应资料窗口；绑定 Firefox 多账号容器时，只在 Firefox 对应容器的标签页里打开平台（用 Firefox Multi-Account Containers 的容器菜单或 Firefox 原生容器），并核对页面显示的账号昵称。找不到对应窗口/容器或不匹配就报无法确认，不要切换其他账号。',
       '',
       ...rows,
       '',
@@ -825,13 +875,13 @@ function inboxPrompt(state, payload) {
       : '上次私信快照=从未';
     return [
       `- ${PLATFORMS[account.platform].name}账号「${account.name}」`,
-      `  accountId=${account.id} | platform=${account.platform} | ${previous}`,
+      `  accountId=${account.id} | platform=${account.platform} | 浏览环境=${browserEnvironmentLabel(account)} | ${previous}`,
     ].join('\n');
   });
   return {
     prompt: [
       '【自媒体工作台 · 私信数据巡检】',
-      '请只读查看下面这些账号的私信/消息中心页面，读取页面显示的数量。不要打开具体聊天、不要读取私信内容，也不要发送、回复、删除、拉黑或标记已读。使用 DSH 内置 computer use（cua_run_code）操作桌面上的 Chrome/Edge。',
+      '请只读查看下面这些账号的私信/消息中心页面，读取页面显示的数量。不要打开具体聊天、不要读取私信内容，也不要发送、回复、删除、拉黑或标记已读。使用 DSH 内置 computer use（cua_run_code），按每个账号的「浏览环境」操作对应的 Chrome/Edge 资料窗口或 Firefox 多账号容器；绑定 Firefox 容器时必须在对应容器标签页中打开页面。找不到对应窗口/容器就停下说明卡点，不要借用其他账号的已登录页面。',
       '',
       ...rows,
       '',
@@ -874,7 +924,7 @@ function monitorPrompt(state, payload) {
       const metricsAt = target.metrics ? target.metrics.capturedAt : null;
       rows.push([
         `- ${PLATFORMS[target.platform].name}：《${item.title}》`,
-        `  内容 id=${item.id} | 平台=${target.platform} | 账号=${account ? account.name : '未绑定'}`,
+        `  内容 id=${item.id} | 平台=${target.platform} | 账号=${account ? account.name : '未绑定'} | 浏览环境=${account ? browserEnvironmentLabel(account) : '未绑定'}`,
         `  发布单=${target.runId || '无'} | 可见范围=${VISIBILITY_LABEL[target.visibility] || target.visibility}`,
         `  当前记录的平台状态=${MODERATION_LABEL[mod.state] || mod.state}（上次核实 ${mod.checkedAt || '从未'}）`,
         `  上次数据快照=${metricsAt || '从未'}`,
@@ -886,7 +936,7 @@ function monitorPrompt(state, payload) {
   return {
     prompt: [
       '【自媒体工作台 · 发布监控任务】',
-      '请帮我检查下面这些已发布目标在平台页面上的当前状态和数据。只读查看，使用 DSH 内置 computer use（cua_run_code）操作桌面上的 Chrome/Edge。',
+      '请帮我检查下面这些已发布目标在平台页面上的当前状态和数据。只读查看，使用 DSH 内置 computer use（cua_run_code），按每条目标所属账号的「浏览环境」操作对应的 Chrome/Edge 资料窗口或 Firefox 多账号容器；绑定 Firefox 容器时必须在对应容器标签页中打开页面。找不到对应窗口/容器就停下说明卡点，不要用其他账号的已登录页面读取。',
       '',
       ...rows,
       '',

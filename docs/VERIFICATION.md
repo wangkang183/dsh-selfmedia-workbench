@@ -222,3 +222,10 @@ $node = "<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.
 - UI 账号表单的「浏览器资料 / 窗口」只收集资料名称，不保存密码、Cookie 或令牌；填表提示同一浏览器普通标签共享登录态，推荐每个账号一个独立 Chrome 个人资料。
 - 说明：同一 Chrome 个人资料仍只能有一个抖音登录会话；实际多账号同时登录靠 Chrome 多用户资料隔离。发布调用仍需 computer use 选择正确资料窗口。
 - 验证：三套测试、ESLint、T key/CSS 类审计通过。版本号 `0.17.0`。
+
+## v0.18.0：接入 Firefox Multi-Account Containers
+
+- 账号浏览环境由单一 `browserProfile` 扩展为 `browserMode`（`unbound` / `profile` / `firefox-container`）+ `browserProfile` + `firefoxContainer`；`store.js` 的 `normalizeBrowserMode` 兼容旧数据（只填过 `browserProfile` 的自动识别为 `profile`，都没有则 `unbound`）。
+- 账号表单新增「浏览环境」选择；选 Firefox 时显示「Firefox 容器名称」，选 Chrome/Edge 时显示「浏览器资料 / 窗口」；账号卡片显示当前浏览环境。`account_add/account_update` 和 `smw_account_add/smw_account_update` 支持并校验新模式；`smw_list accounts` 摘要显示浏览环境。
+- 发布单、登录检查、发布监控、私信巡检都带上每个账号的浏览环境；Firefox 绑定时明确要求只用 Firefox 的 Multi-Account Containers（或原生容器）对应容器标签页打开平台、核对昵称，无法确认容器/窗口或昵称不匹配时 `blocked`，不得切号或借用其他账号窗口。Chrome/Edge 与未绑定路径保持原有行为。
+- 尚未在真实 Firefox + Douyin 后台做端到端实测（需用户安装扩展并登录）；代码侧三套测试、ESLint、T key/CSS 类审计通过。版本号 `0.18.0`。

@@ -252,18 +252,35 @@ export function normalizeAccountStatus(value) {
   return ACCOUNT_STATUSES.includes(value) ? value : 'pending';
 }
 
+export const BROWSER_MODES = ['unbound', 'profile', 'firefox-container'];
+
+export function normalizeBrowserMode(value, raw = {}) {
+  const browserProfile = text(raw.browserProfile, 80);
+  const firefoxContainer = text(raw.firefoxContainer, 80);
+  let mode = BROWSER_MODES.includes(value)
+    ? value
+    : (firefoxContainer ? 'firefox-container' : browserProfile ? 'profile' : 'unbound');
+  if (mode === 'firefox-container' && !firefoxContainer) mode = browserProfile ? 'profile' : 'unbound';
+  if (mode === 'profile' && !browserProfile) mode = firefoxContainer ? 'firefox-container' : 'unbound';
+  return mode;
+}
+
 function normalizeAccount(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const platform = PLATFORM_IDS.includes(raw.platform) ? raw.platform : null;
   if (!platform) return null;
   const name = text(raw.name, 60) || `${PLATFORMS[platform].name}账号`;
   const inbox = normalizeInboxSnapshot(raw.inbox);
+  const browserProfile = text(raw.browserProfile, 80);
+  const firefoxContainer = text(raw.firefoxContainer, 80);
   return {
     id: text(raw.id, 80) || makeId('acc'),
     platform,
     name,
     handle: text(raw.handle, 80),
-    browserProfile: text(raw.browserProfile, 80),
+    browserMode: normalizeBrowserMode(raw.browserMode, { browserProfile, firefoxContainer }),
+    browserProfile,
+    firefoxContainer,
     status: normalizeAccountStatus(raw.status),
     defaultVisibility: normalizeVisibility(platform, raw.defaultVisibility, 'private'),
     profileUrl: safeHttpUrl(raw.profileUrl, 500) || PLATFORMS[platform].creatorUrl,

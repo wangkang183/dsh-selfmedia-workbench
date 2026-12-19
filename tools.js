@@ -157,7 +157,7 @@ function listResource(args) {
   }
 
   if (resource === 'accounts') {
-    return `账号（${state.accounts.length}）\n${state.accounts.map((account) => `- [${platformName(account.platform)}] ${account.name} | id=${account.id} | 昵称=${account.handle || '未填'} | 状态=${ACCOUNT_STATUS_LABEL[account.status]} | 默认可见=${VISIBILITY_LABEL[account.defaultVisibility]} | 浏览器资料=${account.browserProfile || '未绑定'}`).join('\n') || '- 暂无账号'}`;
+    return `账号（${state.accounts.length}）\n${state.accounts.map((account) => `- [${platformName(account.platform)}] ${account.name} | id=${account.id} | 昵称=${account.handle || '未填'} | 状态=${ACCOUNT_STATUS_LABEL[account.status]} | 默认可见=${VISIBILITY_LABEL[account.defaultVisibility]} | 浏览环境=${account.browserMode === 'firefox-container' ? `Firefox 容器「${account.firefoxContainer || '未填'}」` : account.browserMode === 'profile' ? `Chrome/Edge 资料「${account.browserProfile || '未填'}」` : '未绑定'}`).join('\n') || '- 暂无账号'}`;
   }
 
   if (resource === 'monitor') {
@@ -409,12 +409,14 @@ export function createTools() {
     },
     {
       name: 'smw_account_add',
-      description: '添加一个自媒体账号台账（xhs / douyin / maimai）。不保存密码、Cookie 或令牌；登录状态由你手工确认。可用 browserProfile 绑定 Chrome 个人资料名称，用于多账号隔离发布。',
+      description: '添加一个自媒体账号台账（xhs / douyin / maimai）。不保存密码、Cookie 或令牌；登录状态由你手工确认。可用 browserMode 绑定 Chrome/Edge 个人资料窗口（profile）或 Firefox 多账号容器（firefox-container），用于多账号隔离发布。',
       parameters: parameters({
         platform: { type: 'string', enum: PLATFORM_IDS, description: 'xhs、douyin 或 maimai。' },
         name: { type: 'string', description: '账号显示名，例如「小红书·个人号」。' },
         handle: { type: 'string', description: '昵称/主页显示名。' },
-        browserProfile: { type: 'string', description: '绑定的 Chrome 浏览器资料（个人资料）名称，例如「抖音A」。只写名称，不写密码、Cookie 或令牌；用于发帖时定位对应已登录窗口。' },
+        browserMode: { type: 'string', enum: ['unbound', 'profile', 'firefox-container'], description: '浏览环境：unbound=不绑定（沿用当前窗口），profile=Chrome/Edge 个人资料/窗口，firefox-container=Firefox 多账号容器。不填时按 browserProfile/firefoxContainer 是否非空推断。' },
+        browserProfile: { type: 'string', description: 'browserMode=profile 时必填：Chrome/Edge 个人资料或窗口名称，例如「Chrome 抖音A」「Edge 抖音B」。只写名称，不写密码、Cookie 或令牌。' },
+        firefoxContainer: { type: 'string', description: 'browserMode=firefox-container 时必填：Firefox Multi-Account Containers 的容器名称（区分大小写），例如「抖音A」。只写容器名称，不写密码或 Cookie。' },
         status: { type: 'string', enum: ['pending', 'ready', 'expired'], description: '登录状态，默认 pending。' },
         defaultVisibility: { type: 'string', enum: ['private', 'friends', 'public'], description: '默认可见范围，默认 private；xhs 不支持 friends。' },
         profileUrl: { type: 'string', description: '创作者中心/主页链接。' },
@@ -503,12 +505,14 @@ export function createTools() {
     },
     {
       name: 'smw_account_update',
-      description: '更新账号台账：名称、昵称、浏览器资料、登录状态（pending/ready/expired）、默认可见范围或备注。发布前账号必须是 ready。',
+      description: '更新账号台账：名称、昵称、浏览环境（browserMode/browserProfile/firefoxContainer）、登录状态（pending/ready/expired）、默认可见范围或备注。发布前账号必须是 ready。',
       parameters: parameters({
         id: { type: 'string', description: '账号 id。' },
         name: { type: 'string' },
         handle: { type: 'string' },
-        browserProfile: { type: 'string', description: 'Chrome 浏览器资料（个人资料）名称；传空字符串可清除绑定。' },
+        browserMode: { type: 'string', enum: ['unbound', 'profile', 'firefox-container'], description: '浏览环境；只改 browserProfile/firefoxContainer 且非空时会自动推断为对应模式。' },
+        browserProfile: { type: 'string', description: 'Chrome/Edge 个人资料或窗口名称；browserMode=profile 时必填。' },
+        firefoxContainer: { type: 'string', description: 'Firefox 多账号容器名称；browserMode=firefox-container 时必填。' },
         status: { type: 'string', enum: ['pending', 'ready', 'expired'] },
         defaultVisibility: { type: 'string', enum: ['private', 'friends', 'public'] },
         profileUrl: { type: 'string' },

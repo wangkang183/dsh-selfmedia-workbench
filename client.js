@@ -551,6 +551,17 @@ window.__ModuleLoader__.load({
       return account ? account.name : '未绑定账号';
     }
 
+    function accountBrowserEnvironment(account) {
+      const mode = account && account.browserMode
+        ? account.browserMode
+        : account && account.firefoxContainer
+          ? 'firefox-container'
+          : account && account.browserProfile ? 'profile' : 'unbound';
+      if (mode === 'firefox-container') return `Firefox 容器「${account.firefoxContainer || '未填'}」`;
+      if (mode === 'profile') return `Chrome/Edge 资料「${account.browserProfile || '未填'}」`;
+      return '未绑定（沿用当前窗口）';
+    }
+
     function allAccountsFor(state, platform) {
       return (state.accounts || []).filter((account) => account.platform === platform);
     }
@@ -2092,7 +2103,7 @@ window.__ModuleLoader__.load({
           h(Badge, { tone: status.tone, dot: true }, status.label)),
         h('dl', { className: 'smw-facts' },
           h('div', { className: 'smw-facts-row' }, h('dt', null, '默认可见范围'), h('dd', null, VIS[account.defaultVisibility] || account.defaultVisibility)),
-          h('div', { className: 'smw-facts-row' }, h('dt', null, '浏览器资料'), h('dd', null, account.browserProfile || '未绑定')),
+          h('div', { className: 'smw-facts-row' }, h('dt', null, '浏览环境'), h('dd', null, accountBrowserEnvironment(account))),
           h('div', { className: 'smw-facts-row' }, h('dt', null, '最近确认'), h('dd', null, relativeTime(account.statusUpdatedAt))),
           h('div', { className: 'smw-facts-row is-wide' },
             h('dt', null, '创作者中心'),
@@ -2831,7 +2842,9 @@ window.__ModuleLoader__.load({
         platform: editing ? editing.platform : props.platform || 'xhs',
         name: editing ? editing.name : '',
         handle: editing ? editing.handle || '' : '',
+        browserMode: editing ? editing.browserMode || (editing.firefoxContainer ? 'firefox-container' : editing.browserProfile ? 'profile' : 'unbound') : 'unbound',
         browserProfile: editing ? editing.browserProfile || '' : '',
+        firefoxContainer: editing ? editing.firefoxContainer || '' : '',
         status: editing ? editing.status : 'pending',
         defaultVisibility: editing ? editing.defaultVisibility : platformVisibility(props.platform || 'xhs')[0],
         profileUrl: editing ? editing.profileUrl || '' : '',
@@ -2861,12 +2874,16 @@ window.__ModuleLoader__.load({
         if (saving) return;
         setError('');
         if (!form.name.trim()) { setError('账号名称不能为空。'); return; }
+        if (form.browserMode === 'profile' && !form.browserProfile.trim()) { setError('请填写 Chrome / Edge 个人资料或窗口名称。'); return; }
+        if (form.browserMode === 'firefox-container' && !form.firefoxContainer.trim()) { setError('请填写 Firefox 多账号容器名称。'); return; }
         setSaving(true);
         const payload = {
           platform: form.platform,
           name: form.name.trim(),
           handle: form.handle.trim(),
+          browserMode: form.browserMode,
           browserProfile: form.browserProfile.trim(),
+          firefoxContainer: form.firefoxContainer.trim(),
           status: form.status,
           defaultVisibility: form.defaultVisibility,
           profileUrl: form.profileUrl.trim(),
@@ -2898,9 +2915,20 @@ window.__ModuleLoader__.load({
               h('span', { className: 'smw-label' }, '昵称 / 主页显示名'),
               h('input', { className: 'smw-input', value: form.handle, onChange: (event) => setField('handle', event.target.value), placeholder: '@品牌官方账号', maxLength: 80 })),
             h('label', { className: 'smw-field' },
-              h('span', { className: 'smw-label' }, '浏览器资料 / 窗口'),
-              h('input', { className: 'smw-input', value: form.browserProfile, onChange: (event) => setField('browserProfile', event.target.value), placeholder: '例如：抖音A（Chrome 个人资料名称）', maxLength: 80 })),
-            h('div', { className: 'smw-hint', style: { marginTop: -4, marginBottom: 10 } }, '同一个浏览器里同时登录多个抖音号会共用登录态。推荐每个账号用一个独立的 Chrome 个人资料；这里只填资料名称，不要填密码或 Cookie。'),
+              h('span', { className: 'smw-label' }, '浏览环境'),
+              h('select', { className: 'smw-select', value: form.browserMode, onChange: (event) => setField('browserMode', event.target.value) },
+                [['unbound', '未绑定（沿用当前窗口）'], ['profile', 'Chrome / Edge 个人资料'], ['firefox-container', 'Firefox 多账号容器']].map(([value, label]) => h('option', { key: value, value }, label)))),
+            form.browserMode === 'profile' ? h(React.Fragment, null,
+              h('label', { className: 'smw-field' },
+                h('span', { className: 'smw-label' }, '浏览器资料 / 窗口（Chrome / Edge）'),
+                h('input', { className: 'smw-input', value: form.browserProfile, onChange: (event) => setField('browserProfile', event.target.value), placeholder: '例如：Chrome 抖音A / Edge 抖音B', maxLength: 80 })),
+              h('div', { className: 'smw-hint', style: { marginTop: -4, marginBottom: 10 } }, '同一个个人资料里的标签页共享登录态；每个账号用一个独立的 Chrome/Edge 个人资料（或窗口）。这里只填资料/窗口名称，不要填密码或 Cookie。')) : null,
+            form.browserMode === 'firefox-container' ? h(React.Fragment, null,
+              h('label', { className: 'smw-field' },
+                h('span', { className: 'smw-label' }, 'Firefox 容器名称'),
+                h('input', { className: 'smw-input', value: form.firefoxContainer, onChange: (event) => setField('firefoxContainer', event.target.value), placeholder: '例如：抖音A（与 Multi-Account Containers 里的名称完全一致）', maxLength: 80 })),
+              h('div', { className: 'smw-hint', style: { marginTop: -4, marginBottom: 10 } }, '先在 Firefox 安装并启用 Multi-Account Containers，每个账号建一个独立容器并登录对应账号；不要用无痕窗口。这里只填容器名称，不要填密码或 Cookie。')) : null,
+            form.browserMode === 'unbound' ? h('div', { className: 'smw-hint', style: { marginTop: -4, marginBottom: 10 } }, '不绑定窗口或容器；发帖前仍会核对当前窗口的账号昵称。同一平台有多个账号时建议绑定，避免发错。') : null,
             h('div', { className: 'smw-row' },
               h('label', { className: 'smw-field' },
                 h('span', { className: 'smw-label' }, '登录状态'),

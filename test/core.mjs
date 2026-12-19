@@ -194,10 +194,11 @@ try {
     browserProfile: '抖音B',
   }).result.account;
   assert.equal(dyProfile.browserProfile, '抖音B');
+  assert.equal(dyProfile.browserMode, 'profile');
   const secondRun = actions.runAction('begin_publish', { id: second, platform: 'douyin' }).result;
   assert.match(secondRun.prompt, /同时发布/);
   assert.match(secondRun.prompt, /不同时发布/);
-  assert.match(secondRun.prompt, /浏览器资料 \/ 窗口：抖音B/);
+  assert.match(secondRun.prompt, /浏览器环境：Chrome\/Edge 个人资料\/窗口「抖音B」/);
   assert.match(secondRun.prompt, /测试抖音昵称/);
   assert.match(secondRun.prompt, /昵称不一致/);
   assert.match(secondRun.prompt, /status="blocked"/);
@@ -226,7 +227,7 @@ try {
   assert.match(loginPrompt, /smw_account_update/);
   assert.match(loginPrompt, /小红书/);
   assert.match(loginPrompt, /不要输入或询问密码/);
-  assert.match(loginPrompt, /浏览器资料=抖音B/);
+  assert.match(loginPrompt, /浏览环境=Chrome\/Edge 个人资料\/窗口「抖音B」/);
   const polishPrompt = actions.runAction('skill_prompt', { id: second, skill: 'text-polish' }).result.prompt;
   assert.match(polishPrompt, /text-polish/);
   assert.match(polishPrompt, /smw_update/);
@@ -322,11 +323,36 @@ try {
     defaultVisibility: 'private',
   }).result.account;
   assert.equal(addedAccount.platform, 'xhs');
+  assert.equal(addedAccount.browserMode, 'profile');
   assert.equal(addedAccount.browserProfile, '小红书-测试资料');
   assert.equal(addedAccount.ownerId, undefined);
   assert.ok(store.loadState().accounts.some((account) => account.id === addedAccount.id));
   assert.equal(store.loadState().members, undefined);
   assert.ok(store.monitorOverview(store.loadState()).alerts.some((alert) => alert.kind === 'account-not-ready'), 'pending XHS test account should show as an account alert');
+  // Firefox Multi-Account Containers binding -------------------------------
+  expectFail(() => actions.runAction('account_update', { id: 'acc_dy_main', browserMode: 'firefox-container' }), /容器名称/);
+  const ffAccount = actions.runAction('account_update', {
+    id: 'acc_dy_main',
+    browserMode: 'firefox-container',
+    firefoxContainer: '抖音-FF-A',
+    handle: 'FF抖音昵称',
+  }).result.account;
+  assert.equal(ffAccount.browserMode, 'firefox-container');
+  assert.equal(ffAccount.firefoxContainer, '抖音-FF-A');
+  const ffRun = actions.runAction('begin_publish', { id: second, platform: 'douyin' }).result;
+  assert.match(ffRun.prompt, /浏览器环境：Firefox 多账号容器「抖音-FF-A」/);
+  assert.match(ffRun.prompt, /Firefox/);
+  assert.match(ffRun.prompt, /Multi-Account Containers/);
+  assert.match(ffRun.prompt, /FF抖音昵称/);
+  assert.match(ffRun.prompt, /当前标签页属于该容器/);
+  assert.match(ffRun.prompt, /status="blocked"/);
+  const ffLogin = actions.runAction('login_check_prompt', { accountId: 'acc_dy_main' }).result.prompt;
+  assert.match(ffLogin, /浏览环境=Firefox 多账号容器「抖音-FF-A」/);
+  assert.match(ffLogin, /只在 Firefox 对应容器的标签页/);
+  const ffInbox = actions.runAction('inbox_prompt', { platform: 'douyin' }).result.prompt;
+  assert.match(ffInbox, /浏览环境=Firefox 多账号容器「抖音-FF-A」/);
+  assert.match(ffInbox, /必须在对应容器标签页中打开页面/);
+  actions.runAction('publish_report', { runId: ffRun.runId, status: 'failed', note: 'Firefox 容器测试结束' });
 
   // Maimai: text-only public dynamic, 20-char title, 1000-char body -----------
   expectFail(() => actions.runAction('account_add', { platform: 'maimai', name: '脉脉·私密测试', defaultVisibility: 'private' }), /默认可见范围不合法/);
