@@ -250,3 +250,10 @@ $node = "<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.
 - 新路由 `POST /selfmedia-workbench/article-generate`：抓取文章 → 平台拆解 → 若有可用生图设置则每平台生成 1 张配图 → `create_article_drafts` action 按平台创建独立草稿（含来源链接、配图提示词、适用的图片素材）。生图未配置/失败时仍返回文案草稿和提醒；不会自动发布。
 - 客户端「内容」页工具栏新增「从文章链接生成」按钮和 `ArticleImportDialog`：输入链接、选平台（默认小红书+抖音，可加脉脉）、可选补充要求；展示生成草稿、配图是否成功、警告和「打开编辑」。设置未就绪时弹窗直接提示并给出「去填写生图模型」入口。
 - 测试：新增 `test/article.mjs` 覆盖 HTML 抽取/内网拒绝/平台拆分解析/草稿创建；`test/host.mjs` 增加 article-generate 路由的假 HTML/假 LLM 端到端测试与私有地址拒绝测试；四套测试、ESLint、T key/CSS 审计通过。版本号 `0.21.0`。
+
+## v0.22.0：按平台内容策略优化写作提示词 + 写法路线
+
+- 依据平台公开规则/大会信号/行业报道整理 [CONTENT_STRATEGY.md](CONTENT_STRATEGY.md)：小红书强调真诚分享、搜索意图、具体场景/情绪和真实实践；抖音强调优质内容的长时消费/收藏价值、强开头钩子与“痛点→低成本方案→具体过程”的干货脚本，并禁止虚假夸张与低原创搬运。
+- `writing.js` 的 `SYSTEM_PROMPT` 与 `ARTICLE_SYSTEM_PROMPT` 重写：禁止编造事实/个人经历；给小红书具体场景、3–5 个短段或清单、350–800 字目标；抖音首行 12–24 字钩子 + 短句口播；列出空泛套话黑名单；标签按“核心词 + 场景/人群/长尾词”；配图提示词按平台区分。`writeCopy`/`writeArticleCopy` 支持 `style`（写法路线）。
+- 内容编辑页 AI 写文案区新增「写法路线」chips（自动判断 / 清单干货 / 场景教程 / 避坑指南 / 对比取舍 / 观点讨论），备注提示改为“给谁看 + 场景 + 判断/依据 + 看完做什么”；「从文章链接生成」弹窗新增写法偏好下拉；请求体传 `style`。
+- 测试：`test/host.mjs` 断言 `write` 请求携带写法路线且 mock 输入包含“写法路线：清单干货”；四套测试、ESLint、T key/CSS 审计通过。版本号 `0.22.0`。

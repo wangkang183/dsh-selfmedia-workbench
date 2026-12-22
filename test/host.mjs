@@ -14,6 +14,7 @@ const routes = new Map();
 const tools = [];
 const prompts = [];
 const disposers = [];
+let lastWriteInput = '';
 const services = {
   webServer: {
     register(route) {
@@ -38,7 +39,8 @@ const services = {
     currentSelection() { return { provider: 'fake', model: 'fake-writer' }; },
   },
   llm: {
-    async *stream() {
+    async *stream(options) {
+      lastWriteInput = String((((options || {}).messages || [])[0] || {}).content?.[0]?.text || '');
       const reply = {
         title: '接口写作标题',
         titleXhs: '接口写作标题',
@@ -190,6 +192,7 @@ try {
     notes: '写给刚开始做自媒体的人，轻松一点。',
     platforms: ['xhs', 'douyin'],
     format: 'note',
+    style: '清单干货',
   }, 'write');
   assert.equal(write.statusCode, 200);
   const writeBody = JSON.parse(write.body);
@@ -199,6 +202,7 @@ try {
   assert.equal(writeBody.result.captionDouyin, '这是接口生成的抖音文案。');
   assert.deepEqual(writeBody.result.tags, ['接口', '测试']);
   assert.equal(writeBody.result.model, 'fake-writer');
+  assert.match(lastWriteInput, /写法路线：清单干货/);
   const afterWrite = JSON.parse((await request('GET')).body);
   assert.equal(afterWrite.state.items.length, 5, 'writing must not save or create content');
   assert.equal(afterWrite.state.items.find((item) => item.id === id).notes, '写作要求：短一点');

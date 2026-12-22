@@ -45,11 +45,11 @@ window.__ModuleLoader__.load({
       content_sub: '按状态和平台筛选，点开一条内容查看文案、素材与发布目标。',
       content_search_ph: '搜索标题或文案',
       notes_label: '备注 / 写作要求',
-      notes_ph: '选题、给谁看、要点、风格……AI 写文案时会读取这里。',
+      notes_ph: '写给谁看、一个具体场景、你的判断或依据、看完想让他们做什么……AI 写文案时会读取这里。',
       writer_title: 'AI 写文案',
       writer_run: 'AI 生成文案',
       writer_running: '正在写…',
-      writer_hint: 'AI 会读取标题、平台和备注里的写作要求，生成后仍可手动修改；不会自动保存。',
+      writer_hint: '不会写就填四件事：给谁看 + 具体场景 + 你的判断/依据 + 看完做什么，再选一个写法路线。AI 会按平台重写，生成后仍可改，不会自动保存。',
       writer_need: '先写一句选题、要点或写作要求，再让 AI 生成文案。',
       writer_done: '文案已生成，检查并修改后记得保存。',
       image_settings: '生图模型设置',
@@ -375,6 +375,14 @@ window.__ModuleLoader__.load({
     };
 
     const PLATFORM_IDS = ['xhs', 'douyin', 'maimai'];
+    const WRITING_ROUTES = [
+      { value: '自动判断', hint: '按内容自动选最合适的写法' },
+      { value: '清单干货', hint: '3–5 个能马上用的要点' },
+      { value: '场景教程', hint: '从一个具体场景讲到怎么做' },
+      { value: '避坑指南', hint: '点出常见误区和代价' },
+      { value: '对比取舍', hint: '讲清两种选择的适用边界' },
+      { value: '观点讨论', hint: '先亮判断，再给依据' },
+    ];
 
     function platformVisibility(platform) {
       return (PLATFORM[platform] && PLATFORM[platform].visibility) || ['private', 'public'];
@@ -2680,6 +2688,7 @@ window.__ModuleLoader__.load({
       const [writing, setWriting] = useState(false);
       const [writeError, setWriteError] = useState('');
       const [writeHint, setWriteHint] = useState('');
+      const [writingStyle, setWritingStyle] = useState('自动判断');
       const [imagePrompt, setImagePrompt] = useState('');
       const [imageBusy, setImageBusy] = useState(false);
       const [imageError, setImageError] = useState('');
@@ -2731,6 +2740,7 @@ window.__ModuleLoader__.load({
             format: form.format,
             notes: form.notes,
             brief: form.notes,
+            style: writingStyle,
           });
           setForm((prev) => ({
             ...prev,
@@ -2828,6 +2838,18 @@ window.__ModuleLoader__.load({
               h('span', { className: 'smw-label' }, T.notes_label),
               h('textarea', { className: 'smw-textarea', rows: 3, value: form.notes, onChange: (event) => setField('notes', event.target.value), placeholder: T.notes_ph })),
             h('div', { className: 'smw-writer' },
+              h('div', { style: { marginBottom: 10 } },
+                h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap', marginBottom: 6 } },
+                  h('span', { className: 'smw-label' }, '写法路线'),
+                  h('span', { className: 'smw-hint' }, (WRITING_ROUTES.find((route) => route.value === writingStyle) || WRITING_ROUTES[0]).hint)),
+                h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } }, WRITING_ROUTES.map((route) => h('button', {
+                  key: route.value,
+                  type: 'button',
+                  className: `smw-chip is-soft ${writingStyle === route.value ? 'is-on' : ''}`,
+                  'aria-pressed': writingStyle === route.value,
+                  title: route.hint,
+                  onClick: () => setWritingStyle(route.value),
+                }, route.value)))),
               h('div', { className: 'smw-writer-row' },
                 h('div', { className: 'smw-writer-copy' },
                   h('div', { className: 'smw-writer-title' }, T.writer_title),
@@ -3020,6 +3042,7 @@ window.__ModuleLoader__.load({
       const [url, setUrl] = useState('');
       const [platforms, setPlatforms] = useState(['xhs', 'douyin']);
       const [brief, setBrief] = useState('');
+      const [style, setStyle] = useState('自动判断');
       const [busy, setBusy] = useState(false);
       const [error, setError] = useState('');
       const [result, setResult] = useState(null);
@@ -3049,7 +3072,7 @@ window.__ModuleLoader__.load({
         }
         setBusy(true);
         try {
-          const data = await apiGenerateArticle({ url: link, platforms, brief: brief.trim() });
+          const data = await apiGenerateArticle({ url: link, platforms, brief: brief.trim(), style });
           props.onGenerated(data);
           setResult(data.result);
         } catch (err) {
@@ -3082,11 +3105,11 @@ window.__ModuleLoader__.load({
               h(Icon, { name: 'warn', size: 15 }), h('div', null, result.warnings.map((warning, index) => h('div', { key: index }, warning))))
             : null,
           h('div', { className: 'smw-sheet-actions' },
-            h('button', { type: 'button', className: 'smw-btn is-ghost', onClick: () => { setResult(null); setError(''); setUrl(''); setBrief(''); } }, '继续从新链接生成'),
+            h('button', { type: 'button', className: 'smw-btn is-ghost', onClick: () => { setResult(null); setError(''); setUrl(''); setBrief(''); setStyle('自动判断'); } }, '继续从新链接生成'),
             h('button', { type: 'button', className: 'smw-btn is-primary', onClick: close }, '完成')));
       } else {
         content = h(React.Fragment, null,
-          h('div', { className: 'smw-sheet-note' }, '粘贴一篇公开文章链接，AI 会先提炼要点，再按所选平台各自重写文案，并为每个平台生成 1 张配图。结果会保存为草稿，不会自动发布。'),
+          h('div', { className: 'smw-sheet-note' }, '粘贴一篇公开文章链接，AI 会先拆出核心观点、依据和例子，再按所选平台各自重写文案，并为每个平台生成 1 张配图。结果会保存为草稿，不会自动发布。'),
           h('label', { className: 'smw-field' },
             h('span', { className: 'smw-label' }, '文章链接'),
             h('input', { className: 'smw-input', type: 'url', value: url, autoFocus: true, disabled: busy, placeholder: 'https://... 公开文章链接', onChange: (event) => setUrl(event.target.value) })),
@@ -3100,6 +3123,10 @@ window.__ModuleLoader__.load({
               disabled: busy,
               onClick: () => togglePlatform(platform),
             }, PLATFORM[platform].name)))),
+          h('label', { className: 'smw-field' },
+            h('span', { className: 'smw-label' }, '写法偏好'),
+            h('select', { className: 'smw-select', value: style, disabled: busy, onChange: (event) => setStyle(event.target.value) },
+              WRITING_ROUTES.map((route) => h('option', { key: route.value, value: route.value }, route.value === '自动判断' ? '自动判断（每个平台选最合适的）' : `${route.value} · ${route.hint}`)))),
           h('label', { className: 'smw-field' },
             h('span', { className: 'smw-label' }, '补充要求（选填）'),
             h('textarea', { className: 'smw-textarea', rows: 2, value: brief, disabled: busy, placeholder: '例如：重点讲第 2 个观点，面向刚入门的新手', maxLength: 600, onChange: (event) => setBrief(event.target.value) })),
