@@ -171,6 +171,18 @@ function createItem(state, payload, meta) {
   return { itemId: item.id, item };
 }
 
+function createArticleDrafts(state, payload, meta) {
+  const drafts = Array.isArray(payload.drafts) ? payload.drafts : [];
+  if (!drafts.length) fail('没有可创建的草稿。');
+  const created = [];
+  for (const draft of [...drafts].reverse()) {
+    if (!draft || typeof draft !== 'object') fail('草稿数据格式不正确。');
+    const result = createItem(state, draft, meta);
+    created.unshift({ itemId: result.itemId, platform: result.item.platforms[0], title: result.item.title });
+  }
+  return { drafts: created };
+}
+
 function updateItem(state, payload, meta) {
   const item = itemOrThrow(state, payload.id || payload.itemId);
   if (item.status === 'published') {
@@ -987,6 +999,7 @@ function monitorPrompt(state, payload) {
 
 export const ACTIONS = {
   create_item: createItem,
+  create_article_drafts: createArticleDrafts,
   update_item: updateItem,
   restore_revision: restoreRevision,
   transition: transitionItem,

@@ -178,6 +178,7 @@ window.__ModuleLoader__.load({
       auto_save_hint: '内容改动不会自动改变草稿/待发布状态；发布前会再次校验标题、文案和素材。',
       refresh: '刷新',
       new_content: '新建内容',
+      from_article: '从文章链接生成',
       sample_banner: '当前是示例数据，方便先看流程。',
       sample_clear: '清空示例',
       sample_confirm: '清除所有示例内容？账号和你的真实内容会保留。',
@@ -619,6 +620,18 @@ window.__ModuleLoader__.load({
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
       if (data.ok === false) throw new Error(data.error || 'AI 生成失败');
       return data.result;
+    }
+
+    async function apiGenerateArticle(payload) {
+      const response = await fetch(`${BASE}/article-generate`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload || {}),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      if (data.ok === false) throw new Error(data.error || '从文章生成失败');
+      return data;
     }
 
     async function apiImageSettings() {
@@ -1492,6 +1505,17 @@ window.__ModuleLoader__.load({
 .smw-root .smw-sheet-title{font-size:20px;line-height:28px;font-weight:400;letter-spacing:-.01em}
 .smw-root .smw-sheet-note{margin:6px 0 14px;font-size:12.5px;line-height:20px;color:var(--smw-ink-3)}
 .smw-root .smw-sheet-actions{margin-top:18px;padding-top:14px;border-top:.5px solid var(--smw-line)}
+.smw-root .smw-article-sheet{max-width:620px;max-height:calc(100vh - 48px);overflow-y:auto}
+.smw-root .smw-article-sheet .smw-sheet-title{display:flex;align-items:center;gap:8px}
+.smw-root .smw-article-result-head{display:flex;align-items:flex-start;gap:10px;padding:13px 14px;border-radius:var(--smw-r-lg);background:var(--smw-hover);color:var(--smw-ink)}
+.smw-root .smw-article-result-head strong{display:block;font-size:14px;line-height:22px;font-weight:500}
+.smw-root .smw-article-result-head .smw-hint{display:block;margin-top:2px}
+.smw-root .smw-article-drafts{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.smw-root .smw-article-draft{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:var(--smw-r-lg);background:var(--smw-surface);box-shadow:inset 0 0 0 .5px var(--smw-line)}
+.smw-root .smw-article-draft-main{display:flex;flex:1 1 auto;min-width:0;flex-direction:column;gap:2px}
+.smw-root .smw-article-draft-main strong{font-size:12.5px;line-height:20px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.smw-root .smw-article-draft-main .smw-hint{font-size:11.5px;line-height:17px}
+.smw-root .smw-article-progress{margin-top:12px;padding:10px 12px;border-radius:var(--smw-r-md);background:var(--smw-hover);font-size:12px;line-height:18px;color:var(--smw-ink-2)}
 .smw-root .smw-toast{bottom:22px;padding:10px 16px;border-radius:var(--smw-r-md);background:var(--smw-ink);color:var(--smw-bg);font-size:12.5px;font-weight:400;line-height:18px}
 .smw-root .smw-toast[data-tone="error"]{background:var(--smw-red);color:var(--smw-on-accent)}
 .smw-root .smw-toast[data-tone="warn"]{background:var(--smw-amber);color:var(--smw-on-accent)}
@@ -1954,7 +1978,8 @@ window.__ModuleLoader__.load({
               onClick: () => props.onFilter({ platform: key }),
             }, key === 'all' ? T.filter_platform_all : PLATFORM[key].name))),
           h('span', { className: 'smw-toolbar-spacer' }),
-          h('span', { className: 'smw-count' }, `${rows.length} 条内容`)),
+          h('span', { className: 'smw-count' }, `${rows.length} 条内容`),
+          h('button', { type: 'button', className: 'smw-btn is-sm', onClick: props.onFromArticle }, h(Icon, { name: 'link', size: 13 }), T.from_article)),
         rows.length
           ? h('div', { className: 'smw-content-grid' }, rows.map((item) => h(ContentCard, { key: item.id, item, onOpen: () => props.onOpenItem(item.id) })))
           : h('div', { className: 'smw-empty-panel' }, h(Empty, {
@@ -2991,6 +3016,113 @@ window.__ModuleLoader__.load({
             h('button', { type: 'submit', className: 'smw-btn is-primary', disabled: saving || props.busy === 'account' }, saving || props.busy === 'account' ? '保存中…' : T.form_save))));
     }
 
+    function ArticleImportDialog(props) {
+      const [url, setUrl] = useState('');
+      const [platforms, setPlatforms] = useState(['xhs', 'douyin']);
+      const [brief, setBrief] = useState('');
+      const [busy, setBusy] = useState(false);
+      const [error, setError] = useState('');
+      const [result, setResult] = useState(null);
+      const canGenerateImages = Boolean(props.imageSettings && props.imageSettings.ready);
+
+      function togglePlatform(platform) {
+        setPlatforms((prev) => {
+          if (prev.includes(platform)) {
+            return prev.length === 1 ? prev : prev.filter((row) => row !== platform);
+          }
+          return PLATFORM_IDS.filter((id) => prev.includes(id) || id === platform);
+        });
+      }
+
+      function close() {
+        if (busy) return;
+        props.onClose();
+      }
+
+      async function submit() {
+        if (busy) return;
+        setError('');
+        const link = url.trim();
+        if (!/^https?:\/\//i.test(link)) {
+          setError('请粘贴一个以 http:// 或 https:// 开头的公开文章链接。');
+          return;
+        }
+        setBusy(true);
+        try {
+          const data = await apiGenerateArticle({ url: link, platforms, brief: brief.trim() });
+          props.onGenerated(data);
+          setResult(data.result);
+        } catch (err) {
+          setError(String((err && err.message) || err));
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      const header = h('div', { className: 'smw-sheet-head' },
+        h('div', { className: 'smw-sheet-title' }, h(Icon, { name: 'link', size: 18 }), '从文章链接生成'),
+        h('button', { type: 'button', className: 'smw-icon-btn', title: T.form_cancel, 'aria-label': T.form_cancel, onClick: close, disabled: busy }, h(Icon, { name: 'close', size: 16 })));
+
+      let content;
+      if (result) {
+        content = h(React.Fragment, null,
+          h('div', { className: 'smw-article-result-head' },
+            h(Icon, { name: 'check', size: 16 }),
+            h('div', null,
+              h('strong', null, `已生成 ${result.drafts.length} 条草稿`),
+              h('span', { className: 'smw-hint' }, `${result.article.title}${result.article.siteName ? ` · ${result.article.siteName}` : ''} · 原文 ${result.article.charCount} 字`))),
+          h('div', { className: 'smw-article-drafts' }, result.drafts.map((draft) => h('div', { key: draft.itemId || draft.platform, className: 'smw-article-draft' },
+            h(PlatformPill, { platform: draft.platform }),
+            h('div', { className: 'smw-article-draft-main' },
+              h('strong', null, draft.title),
+              h('span', { className: 'smw-hint' }, draft.hasImage ? '已生成 1 张配图' : draft.warning ? `配图失败：${draft.warning}` : '未生成配图（配置生图模型后可补图）')),
+            draft.itemId ? h('button', { type: 'button', className: 'smw-btn is-ghost is-sm', onClick: () => props.onOpenItem(draft.itemId) }, '打开编辑') : null))),
+          result.warnings && result.warnings.length
+            ? h('div', { className: 'smw-note-card is-warn', style: { marginTop: 12, alignItems: 'flex-start' } },
+              h(Icon, { name: 'warn', size: 15 }), h('div', null, result.warnings.map((warning, index) => h('div', { key: index }, warning))))
+            : null,
+          h('div', { className: 'smw-sheet-actions' },
+            h('button', { type: 'button', className: 'smw-btn is-ghost', onClick: () => { setResult(null); setError(''); setUrl(''); setBrief(''); } }, '继续从新链接生成'),
+            h('button', { type: 'button', className: 'smw-btn is-primary', onClick: close }, '完成')));
+      } else {
+        content = h(React.Fragment, null,
+          h('div', { className: 'smw-sheet-note' }, '粘贴一篇公开文章链接，AI 会先提炼要点，再按所选平台各自重写文案，并为每个平台生成 1 张配图。结果会保存为草稿，不会自动发布。'),
+          h('label', { className: 'smw-field' },
+            h('span', { className: 'smw-label' }, '文章链接'),
+            h('input', { className: 'smw-input', type: 'url', value: url, autoFocus: true, disabled: busy, placeholder: 'https://... 公开文章链接', onChange: (event) => setUrl(event.target.value) })),
+          h('div', { className: 'smw-field' },
+            h('span', { className: 'smw-label' }, '生成平台'),
+            h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } }, PLATFORM_IDS.map((platform) => h('button', {
+              key: platform,
+              type: 'button',
+              className: `smw-chip is-soft ${platforms.includes(platform) ? 'is-on' : ''}`,
+              'aria-pressed': platforms.includes(platform),
+              disabled: busy,
+              onClick: () => togglePlatform(platform),
+            }, PLATFORM[platform].name)))),
+          h('label', { className: 'smw-field' },
+            h('span', { className: 'smw-label' }, '补充要求（选填）'),
+            h('textarea', { className: 'smw-textarea', rows: 2, value: brief, disabled: busy, placeholder: '例如：重点讲第 2 个观点，面向刚入门的新手', maxLength: 600, onChange: (event) => setBrief(event.target.value) })),
+          canGenerateImages
+            ? h('div', { className: 'smw-note-card', style: { marginBottom: 10 } }, h(Icon, { name: 'image', size: 15 }), h('span', null, `将生成 ${platforms.length} 条草稿和 ${platforms.length} 张配图，会消耗生图模型额度；预计需要 30 秒到 2 分钟。`))
+            : h('div', { className: 'smw-note-card is-warn', style: { marginBottom: 10, alignItems: 'flex-start' } },
+              h(Icon, { name: 'warn', size: 15 }),
+              h('div', null,
+                h('div', null, '还没有配置生图模型：本次会生成文案和配图提示词，但不会生成图片。'),
+                props.onOpenImageSettings ? h('button', { type: 'button', className: 'smw-btn is-ghost is-sm', style: { marginTop: 4 }, disabled: busy, onClick: props.onOpenImageSettings }, '去填写生图模型') : null)),
+          h('div', { className: 'smw-hint' }, '只读取公开网页，不绕过登录或验证码；如果站点抓取失败，可换一个公开链接，或复制正文到内容备注里用「AI 写文案」。'),
+          busy ? h('div', { className: 'smw-article-progress', role: 'status', 'aria-live': 'polite' }, '正在读取文章、拆平台文案并生成配图……请不要重复点击。') : null,
+          error ? h('div', { className: 'smw-form-error', style: { marginTop: 12 } }, error) : null,
+          h('div', { className: 'smw-sheet-actions' },
+            h('button', { type: 'button', className: 'smw-btn is-ghost', onClick: close, disabled: busy }, T.form_cancel),
+            h('button', { type: 'button', className: 'smw-btn is-primary', onClick: submit, disabled: busy || !url.trim() }, busy ? '正在拆解…' : '开始拆解并生成')));
+      }
+
+      return h('div', { className: 'smw-backdrop', role: 'presentation', onMouseDown: (event) => { if (event.target === event.currentTarget) close(); } },
+        h('div', { className: 'smw-sheet smw-article-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': '从文章链接生成' },
+          header, content));
+    }
+
     function PublishDialog(props) {
       const state = props.state;
       const item = props.item;
@@ -3476,6 +3608,7 @@ window.__ModuleLoader__.load({
       const [publishDialog, setPublishDialog] = useState(null);
       const [imageSettings, setImageSettings] = useState(null);
       const [imageSettingsOpen, setImageSettingsOpen] = useState(false);
+      const [articleImportOpen, setArticleImportOpen] = useState(false);
       const [materialPreview, setMaterialPreview] = useState(null);
       const toastTimer = useRef(null);
       const toastId = useRef(0);
@@ -3985,6 +4118,7 @@ window.__ModuleLoader__.load({
             platformFilter,
             busy,
             onNew: openNew,
+            onFromArticle: () => setArticleImportOpen(true),
             onOpenItem: openItem,
             onFilter: (patch) => {
               if (patch.status !== undefined) setStatusFilter(patch.status);
@@ -4080,6 +4214,28 @@ window.__ModuleLoader__.load({
             onSubmit: submitPublish,
             onClose: () => setPublishDialog(null),
             onGoAccounts: goAccounts,
+          })
+          : null,
+        articleImportOpen
+          ? h(ArticleImportDialog, {
+            imageSettings,
+            onClose: () => setArticleImportOpen(false),
+            onGenerated: (data) => {
+              applyPayload(data);
+              const result = data.result || {};
+              const drafts = result.drafts || [];
+              const images = drafts.filter((draft) => draft.hasImage).length;
+              const warnings = (result.warnings || []).length;
+              showToast(`已从文章生成 ${drafts.length} 条草稿${images ? ` · ${images} 张配图` : ''}${warnings ? ` · ${warnings} 条提醒` : ''}`, warnings ? 'warn' : 'ok');
+            },
+            onOpenItem: (itemId) => {
+              setArticleImportOpen(false);
+              openItem(itemId);
+            },
+            onOpenImageSettings: () => {
+              setArticleImportOpen(false);
+              setImageSettingsOpen(true);
+            },
           })
           : null,
         imageSettingsOpen

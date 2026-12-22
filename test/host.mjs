@@ -90,6 +90,7 @@ try {
   host.apply(ctx);
   assert.deepEqual([...routes.keys()].sort(), [
     '/selfmedia-workbench/action',
+    '/selfmedia-workbench/article-generate',
     '/selfmedia-workbench/image-generate',
     '/selfmedia-workbench/image-settings',
     '/selfmedia-workbench/image-test',
@@ -105,6 +106,10 @@ try {
   assert.match(prompts[0].text, /smw_monitor_report/);
   assert.match(prompts[0].text, /smw_inbox_report/);
   assert.match(prompts[0].text, /DeepSeek 默认文本模型不能生图/);
+  const badArticle = await request('POST', { url: 'http://127.0.0.1:9/secret', platforms: ['xhs'] }, 'article-generate');
+  assert.equal(badArticle.statusCode, 200);
+  assert.equal(JSON.parse(badArticle.body).ok, false);
+  assert.match(JSON.parse(badArticle.body).error, /内网|公网/);
 
   const imageSettings = await request('GET', undefined, 'image-settings');
   assert.equal(imageSettings.statusCode, 200);
@@ -202,6 +207,47 @@ try {
   assert.equal(emptyWrite.statusCode, 200);
   assert.equal(JSON.parse(emptyWrite.body).ok, false);
   assert.match(JSON.parse(emptyWrite.body).error, /先写一句/);
+
+  // Article URL route: fetch public HTML, adapt per platform, create drafts ----
+  const html = '<html><head><meta property="og:title" content="测试文章"><meta property="og:site_name" content="测试站点"></head><body><article><p>第一段正文：用文章链接做内容拆解时，要先把事实和观点提炼出来，再按平台分别改写。</p><p>第二段正文：小红书更适合个人分享和清单，抖音更适合短句钩子，脉脉更适合职场视角。</p><p>第三段正文：最后要保留原文核心判断，不编造数据、经历或案例，并给读者一个明确行动建议。</p></article></body></html>';
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    assert.equal(String(input), 'http://93.184.216.34/article-fixture');
+    return new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+  };
+  services.llm.stream = async function* () {
+    const reply = {
+      articleTitle: '如何把文章拆成平台内容',
+      platforms: {
+        xhs: { workTitle: '文章拆成平台内容', title: '一篇文章拆成平台内容', body: '小红书正文：把文章拆解成三个重点。', tags: ['内容拆解', '自媒体'], imagePrompt: '整洁的书桌和笔记本，晨光，俯拍，暖色调' },
+        douyin: { workTitle: '文章拆成平台内容', caption: '抖音文案：一篇文章拆成三种平台内容。', tags: ['内容拆解'], imagePrompt: '城市通勤场景，手持手机，中景' },
+      },
+    };
+    yield { type: 'text-delta', text: JSON.stringify(reply) };
+    yield { type: 'finish', reason: { kind: 'stop' } };
+  };
+  try {
+    const articleResult = await request('POST', { url: 'http://93.184.216.34/article-fixture', platforms: ['xhs', 'douyin'] }, 'article-generate');
+    assert.equal(articleResult.statusCode, 200);
+    const articleBody = JSON.parse(articleResult.body);
+    assert.equal(articleBody.ok, true, articleBody.error || 'article generate failed');
+    assert.equal(articleBody.result.drafts.length, 2);
+    assert.equal(articleBody.result.imageReady, false);
+    assert.ok(articleBody.result.warnings.some((line) => line.includes('生图模型')));
+    const xhsDraft = articleBody.result.drafts.find((draft) => draft.platform === 'xhs');
+    const xhsItem = articleBody.state.items.find((item) => item.id === xhsDraft.itemId);
+    assert.equal(xhsItem.status, 'draft');
+    assert.equal(xhsItem.titleXhs, '一篇文章拆成平台内容');
+    assert.match(xhsItem.notes, /来源链接：http:\/\/93\.184\.216\.34\/article-fixture/);
+    assert.match(xhsItem.notes, /配图提示词：/);
+    assert.equal(xhsItem.targets.xhs.publishStatus, 'idle');
+    const douyinDraft = articleBody.result.drafts.find((draft) => draft.platform === 'douyin');
+    const douyinItem = articleBody.state.items.find((item) => item.id === douyinDraft.itemId);
+    assert.equal(douyinItem.captionDouyin, '抖音文案：一篇文章拆成三种平台内容。');
+    assert.equal(douyinItem.body, douyinItem.captionDouyin);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 
   // Disposing effects unregisters routes/tools/prompts cleanly.
   for (const dispose of disposers) dispose();

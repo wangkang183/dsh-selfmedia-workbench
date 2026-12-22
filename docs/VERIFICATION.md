@@ -242,3 +242,11 @@ $node = "<DSH_HOME>\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.
 - `AccountsView` 顶部新增 `FirefoxSetupGuide` 引导卡（`client.js`）：标题、说明、四步编号指引（安装扩展 / 创建容器 / 分别登录 / 回到这里绑定）和底部状态区。状态区实时显示已绑定 Firefox 容器账号数与已登录可用数量；有绑定账号时展示「准备 Firefox 容器」主按钮（原工具栏按钮移入卡片），没有绑定时提示先添加账号并选择该浏览环境。
 - 新增引导相关 CSS（`.smw-firefox-guide*` / `.smw-firefox-step*`），窄屏自动改为单列；不新增 T key。
 - 仅 UI 引导层改动，不改变 `firefox_setup_prompt`、账号保存和数据逻辑。三套测试、ESLint、T key/CSS 审计通过。版本号 `0.20.0`。
+
+## v0.21.0：文章链接拆成多平台文案与配图
+
+- 新模块 `article.js`：校验文章 URL（http/https、拒绝本机/内网地址、拒绝凭据、最多 4 次重定向）、请求公开 HTML、限制 20 秒超时/2MB 响应、检测字符集、移除 script/style/nav/footer 等后从 `<article>/<main>/<body>` 提取正文并限制 12000 字。正文不足 80 字、登录/验证码页、非 HTML 等返回可读错误，不绕过访问限制。
+- `writing.js`：`resolveRoute`/`streamText` 可复用；新增 `writeArticleCopy`、`normalizeArticleReply`、`normalizeArticlePlatforms`。一次调用默认模型输出各平台独立文案（小红书/抖音/脉脉各有标题/正文或口播/标签/配图提示词），只保留请求的平台，缺失平台给 warning，超出平台限制自动截断；`streamText` 支持文章生成用更长输出和超时。
+- 新路由 `POST /selfmedia-workbench/article-generate`：抓取文章 → 平台拆解 → 若有可用生图设置则每平台生成 1 张配图 → `create_article_drafts` action 按平台创建独立草稿（含来源链接、配图提示词、适用的图片素材）。生图未配置/失败时仍返回文案草稿和提醒；不会自动发布。
+- 客户端「内容」页工具栏新增「从文章链接生成」按钮和 `ArticleImportDialog`：输入链接、选平台（默认小红书+抖音，可加脉脉）、可选补充要求；展示生成草稿、配图是否成功、警告和「打开编辑」。设置未就绪时弹窗直接提示并给出「去填写生图模型」入口。
+- 测试：新增 `test/article.mjs` 覆盖 HTML 抽取/内网拒绝/平台拆分解析/草稿创建；`test/host.mjs` 增加 article-generate 路由的假 HTML/假 LLM 端到端测试与私有地址拒绝测试；四套测试、ESLint、T key/CSS 审计通过。版本号 `0.21.0`。

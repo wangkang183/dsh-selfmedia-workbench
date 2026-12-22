@@ -4,6 +4,7 @@
  *   GET  /selfmedia-workbench/state   → the shared state
  *   POST /selfmedia-workbench/action  → one action from actions.js
  *   POST /selfmedia-workbench/write   → AI copywriting with the DSH model route
+ *   POST /selfmedia-workbench/article-generate → read an article URL and create platform drafts with images
  *
  * The same state and actions feed the sidebar UI and the smw_* DSH tools.
  * Nothing here talks to Xiaohongshu or Douyin directly: publishing is handed
@@ -14,8 +15,9 @@ import { extname, resolve, sep } from 'node:path';
 import { loadState, stats } from './store.js';
 import { runAction } from './actions.js';
 import { createTools } from './tools.js';
-import { writeCopy } from './writing.js';
-import { publicImageSettings, updateImageSettings } from './settings.js';
+import { writeCopy, writeArticleCopy } from './writing.js';
+import { fetchArticle } from './article.js';
+import { publicImageSettings, updateImageSettings, getImageSettings, imageReady } from './settings.js';
 import { GENERATED_DIR, generateImage, testImageConnection } from './imagegen.js';
 
 export const inject = ['webServer'];
@@ -24,6 +26,7 @@ const ROUTE = '/selfmedia-workbench';
 const STATE_ROUTE = `${ROUTE}/state`;
 const ACTION_ROUTE = `${ROUTE}/action`;
 const WRITE_ROUTE = `${ROUTE}/write`;
+const ARTICLE_ROUTE = `${ROUTE}/article-generate`;
 const IMAGE_SETTINGS_ROUTE = `${ROUTE}/image-settings`;
 const IMAGE_GENERATE_ROUTE = `${ROUTE}/image-generate`;
 const IMAGE_TEST_ROUTE = `${ROUTE}/image-test`;
@@ -33,6 +36,7 @@ const BODY_LIMIT = 256 * 1024;
 const PROMPT = [
   '个人自媒体工作台（小红书、抖音和脉脉）在左侧导航「自媒体工作台（个人版）」，点击后是整页工作台，页面顶部为 看板（含发布状态、数据监控与互动追踪） / 内容 / 发布 / 账号。没有团队和审核流程，个人确认即可。',
   '用户要写文案时：可以直接在页面内容编辑里用「AI 写文案」，也可以由你用 smw_create / smw_update 把文案写进工作台；写之前先 smw_get 看标题和备注要求，写完只改文案与标签，不改平台、素材、排期。',
+  '内容页的「从文章链接生成」由工作台读取公开文章、让默认模型按所选平台各自改写并生成配图，保存为每个平台一条草稿；这些只是草稿，不要自动发布。它只支持公开 HTML，遇到登录、验证码、付费墙或抓取失败时应提示用户换公开链接或手动复制正文，不要绕过限制。',
   '用户要润色/去 AI 味时加载 text-polish 技能，按平台改写但保留事实；用户要用专业内容运营工具扩写、出图/出视频时加载 aitoearn 技能。工作台详情页的「创作技能」按钮会发来这两类任务：只用技能辅助创作并写回工作台，绝不能让它代替用户发布、定时发布、删除内容或授权账号；AItoEarn 需要 OAuth/未连接时如实告知，消耗积分、付费或额外授权的步骤先征得用户确认。',
   '用户要生成封面或配图时：DeepSeek 默认文本模型不能生图。引导用户在工作台右上角的图片模型设置（或内容编辑页的「填写生图模型」）配置；弹窗内置一键渠道：火山方舟 Seedream（Base URL https://ark.cn-beijing.volces.com/api/v3，填 Model ID 或 Endpoint ID，不是系列名 seedream）、阿里云百炼 Qwen-Image、智谱 GLM-Image、硅基流动 Kolors/Qwen、OpenAI 官方、自定义 OpenAI 兼容。选渠道会自动填好地址、默认模型和推荐尺寸，通常只需补 API Key；不同渠道的尺寸、水印和 Key 规则不同，以页面提示和渠道文档为准。设置弹窗的「测试连接」会真实发一次小图请求验证，可能消耗额度。密钥只保存在本机，不要把 API Key 写进对话、内容或发布单。设置好后，内容编辑页可用「AI 生成配图」；生成图会显示缩略图并可直接点开大图和预览，也能在素材列表中预览和查看。',
   '用户说发布、发帖或安排发布时：先用 smw_list/smw_get 查看内容和账号状态；草稿先标记为待发布（页面按钮或 smw_transition mark_ready），再用 smw_begin_publish 生成发布单。账号台账支持 browserMode（unbound / profile / firefox-container）搭配 browserProfile 或 firefoxContainer；同一平台多账号时，先按发布单确认对应 Chrome/Edge 个人资料窗口或 Firefox 多账号容器，再核对页面显示的账号昵称，找不到或不匹配就停下并报 blocked，不要退出或切换其他账号。',
@@ -170,6 +174,122 @@ async function handleWrite(ctx, req, res) {
   } catch (err) {
     // Keep model failures inline-friendly for the editor instead of a page error.
     sendJson(res, 200, { ok: false, error: String((err && err.message) || err), code: 'write-failed' });
+  }
+}
+
+async function handleArticleGenerate(ctx, req, res) {
+  if (req.method === 'OPTIONS') {
+    writeHead(res, 204);
+    res.end();
+    return;
+  }
+  if (req.method !== 'POST') {
+    fail(res, 405, '只支持 POST。', 'method');
+    return;
+  }
+  let payload;
+  try {
+    const raw = await readBody(req, BODY_LIMIT);
+    payload = raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    fail(res, 400, '请求不是有效的 JSON。', 'bad-json');
+    return;
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    fail(res, 400, '请求必须是 JSON 对象。', 'bad-json');
+    return;
+  }
+  try {
+    const article = await fetchArticle(payload.url || payload.articleUrl || payload.link);
+    const copy = await writeArticleCopy(ctx, article, payload);
+    const requested = copy.requestedPlatforms || [];
+    let canGenerateImages = false;
+    try { canGenerateImages = imageReady(getImageSettings()); } catch (err) { canGenerateImages = false; }
+    const warnings = [...(copy.warnings || [])];
+    const brief = String(payload.brief || payload.notes || '').trim().slice(0, 2000);
+    const drafts = [];
+    const draftMeta = [];
+    for (const platform of requested) {
+      const pkg = copy.packages && copy.packages[platform];
+      if (!pkg) continue;
+      const platformName = platform === 'xhs' ? '小红书' : platform === 'douyin' ? '抖音' : '脉脉';
+      let image = null;
+      let imageError = '';
+      if (canGenerateImages) {
+        try {
+          image = await generateImage({
+            prompt: `${pkg.imagePrompt || `${pkg.workTitle || copy.articleTitle} 主题配图`}\n\n用途：${platformName}内容配图或封面。画面干净，不要出现文字、数字、logo、水印或 UI 截图。`,
+            title: pkg.workTitle || copy.articleTitle,
+            notes: '',
+          });
+        } catch (err) {
+          imageError = String((err && err.message) || err);
+          warnings.push(`${platformName}配图生成失败：${imageError}`);
+        }
+      }
+      const notesLines = [
+        `来源文章：${article.title || '未命名文章'}`,
+        `来源链接：${article.url}`,
+        pkg.imagePrompt ? `配图提示词：${pkg.imagePrompt}` : '',
+        image ? '' : (imageError ? '本次配图生成失败，可在编辑页重新生成。' : '本次未生成配图（未配置生图模型），配置后可点「AI 生成配图」。'),
+        imageError ? `失败原因：${imageError}` : '',
+        brief ? `补充要求：${brief}` : '',
+      ].filter(Boolean).join('\n');
+      const base = {
+        title: pkg.workTitle || copy.articleTitle || '文章拆解',
+        tags: pkg.tags || [],
+        platforms: [platform],
+        format: 'note',
+        materials: image ? [image.path] : [],
+        notes: notesLines,
+      };
+      let draft;
+      if (platform === 'xhs') {
+        draft = { ...base, titleXhs: pkg.title || pkg.workTitle || '', body: pkg.body };
+      } else if (platform === 'douyin') {
+        draft = { ...base, titleXhs: '', body: pkg.caption, captionDouyin: pkg.caption };
+      } else {
+        draft = { ...base, titleXhs: pkg.title || pkg.workTitle || '', body: pkg.body };
+      }
+      drafts.push(draft);
+      draftMeta.push({
+        platform,
+        title: draft.title,
+        hasImage: Boolean(image),
+        imagePath: image ? image.path : '',
+        warning: imageError || null,
+      });
+    }
+    if (!drafts.length) throw new Error('模型没有返回可用的平台文案，请重试。');
+    if (!canGenerateImages) {
+      warnings.push('还没有配置生图模型：本次只生成了文案和配图提示词，配图未生成。配置模型后可在草稿编辑页点「AI 生成配图」补图。');
+    }
+    const { state, result: created } = runAction('create_article_drafts', { drafts }, { actor: payload.actor });
+    const byPlatform = new Map((created.drafts || []).map((entry) => [entry.platform, entry]));
+    const finalDrafts = draftMeta.map((entry) => ({
+      ...entry,
+      itemId: byPlatform.get(entry.platform) ? byPlatform.get(entry.platform).itemId : null,
+    }));
+    sendJson(res, 200, {
+      ok: true,
+      state,
+      stats: stats(state),
+      result: {
+        article: {
+          url: article.url,
+          title: article.title,
+          siteName: article.siteName,
+          charCount: article.charCount,
+        },
+        model: copy.model,
+        provider: copy.provider,
+        imageReady: canGenerateImages,
+        drafts: finalDrafts,
+        warnings,
+      },
+    });
+  } catch (err) {
+    sendJson(res, 200, { ok: false, error: String((err && err.message) || err), code: 'article-generate' });
   }
 }
 
@@ -417,6 +537,7 @@ export function apply(ctx) {
     registerRoute(ctx, server, STATE_ROUTE, handleState);
     registerRoute(ctx, server, ACTION_ROUTE, handleAction);
     registerRoute(ctx, server, WRITE_ROUTE, handleWrite);
+    registerRoute(ctx, server, ARTICLE_ROUTE, handleArticleGenerate);
     registerRoute(ctx, server, IMAGE_SETTINGS_ROUTE, handleImageSettings);
     registerRoute(ctx, server, IMAGE_GENERATE_ROUTE, handleImageGenerate);
     registerRoute(ctx, server, IMAGE_TEST_ROUTE, handleImageTest);
